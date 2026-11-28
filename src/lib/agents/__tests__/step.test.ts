@@ -817,9 +817,14 @@ describe("a lab's 'confirmed' in its group counts, though LabStack cannot be wri
     assert.notEqual(r1.checkpoints.find((c) => c.name === "confirmed")?.status, "MET");
     const r2 = wake(o, at("2026-11-10T09:35:00Z"), r1, { events: [{ kind: "fact", at: at("2026-11-10T09:33:00Z"), actor: "LAB", payload: { kind: "confirmed", value: "Confirmed", confidence: 0.9, source: "lab_reply", attributedBy: "REPLY_TO", factId: "f1" } }] });
     assert.equal(r2.checkpoints.find((c) => c.name === "confirmed")?.status, "MET");
-    const task = r2.actions.find((a) => a.action === "create_task" && a.params.cause === "CONFIRMED_IN_CHAT");
-    assert.ok(task, JSON.stringify(acts(r2)));
-    assert.match(String(task!.params.action), /^Mark #92288 confirmed in LabStack/);
+    // LabStack is told: a status write to ORDER_SCHEDULED, which the agent makes itself or hands to a person (28 Nov 2026).
+    const write = r2.actions.find((a) => a.action === "status_write" && a.params.cause === "CONFIRMED_IN_CHAT");
+    assert.ok(write, JSON.stringify(acts(r2)));
+    assert.equal(write!.params.to, "ORDER_SCHEDULED");
+    assert.equal(write!.params.meetsBar, true);
+    // A "confirmed" tied to the order only because it was the one open conversation does not meet the bar.
+    const loose = wake(o, at("2026-11-10T09:35:00Z"), r1, { events: [{ kind: "fact", at: at("2026-11-10T09:33:00Z"), actor: "LAB", payload: { kind: "confirmed", value: "Confirmed", confidence: 0.9, source: "lab_reply", attributedBy: "ONLY_OPEN", factId: "f2" } }] });
+    assert.equal(loose.actions.find((a) => a.action === "status_write")?.params.meetsBar, false);
     assert.ok(r2.withdraw.some((w) => w.asks?.includes("UNCONFIRMED")));
     // Next wake: still confirmed for the agent, no second task, and the order moves on to the phlebo.
     const r3 = wake(o, at("2026-11-10T10:30:00Z"), r2);

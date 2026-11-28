@@ -682,8 +682,9 @@ export function step(input: StepInput): StepOutput {
         if (cp) {
           checkpoints = checkpoints.map((c) => (c.name === cp.name ? { ...c, status: "MET", metAt: ev.at } : c));
           withdraw.push({ asks: ["UNCONFIRMED"], reason: "lab confirmed in its group" });
-          if (!reached(order.orderStatus, "ORDER_SCHEDULED")) {
-            actions.push({ desk: "LAB", action: "create_task", params: { taskType: "AGENT_CONSOLE_UPDATE", orderId: order.id, cause: "CONFIRMED_IN_CHAT", evidence: [{ kind: source, at: ev.at.toISOString(), text: value.slice(0, 200) }], action: `Mark #${order.id} confirmed in LabStack — ${order.labName ?? "the lab"} confirmed it in its WhatsApp group at ${LABELS_TIME(ev.at, tz)}` }, reason: `the lab confirmed in its group; LabStack still shows ${order.orderStatus}`, idemKey: `confirm-console:${order.id}` });
+          // LabStack is told: the agent writes it (consoleWriter.ts), or a person gets the exact change.
+          if (["CREATED", "PENDING"].includes(order.orderStatus)) {
+            actions.push({ desk: "LAB", action: "status_write", params: { to: "ORDER_SCHEDULED", orderId: order.id, cause: "CONFIRMED_IN_CHAT", evidence: { kind: "confirmed", source, value: value.slice(0, 200), confidence, factId: (ev.payload.factId as string | null) ?? null, at: ev.at }, meetsBar: named && confidence >= 0.85 }, reason: `${order.labName ?? "the lab"} confirmed in its group at ${LABELS_TIME(ev.at, tz)}; LabStack still shows ${order.orderStatus}`, idemKey: `confirm-console:${order.id}` });
           }
         }
       }

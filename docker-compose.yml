@@ -170,6 +170,12 @@ services:
       LABSTACK_CONSOLE_URL: ${LABSTACK_CONSOLE_URL:-}
       CONSOLE_API_BASE: ${CONSOLE_API_BASE:-}
       CONSOLE_API_KEY: ${CONSOLE_API_KEY:-}
+      # LabStack Ops API (agents/console/opsApi.ts): base URL, signing key, the agent's LabStack user,
+      # and LS_OPS_API_MODE — "live" writes; anything else records shadow writes beside the usual task.
+      LS_OPS_API_BASE: ${LS_OPS_API_BASE:-}
+      LS_OPS_API_KEY: ${LS_OPS_API_KEY:-}
+      LS_OPS_API_USER: ${LS_OPS_API_USER:-}
+      LS_OPS_API_MODE: ${LS_OPS_API_MODE:-shadow}
       AGENT_VAULT_KEY: ${AGENT_VAULT_KEY:-}
       AGENT_VAULT_PUBLIC_KEY: ${AGENT_VAULT_PUBLIC_KEY:-}
       STORE_STATUS_API_KEYS: ${STORE_STATUS_API_KEYS:-}
@@ -225,6 +231,12 @@ services:
       AGENT_MODEL_BRAIN: ${AGENT_MODEL_BRAIN:-}
       CONSOLE_API_BASE: ${CONSOLE_API_BASE:-}
       CONSOLE_API_KEY: ${CONSOLE_API_KEY:-}
+      # LabStack Ops API (agents/console/opsApi.ts): base URL, signing key, the agent's LabStack user,
+      # and LS_OPS_API_MODE — "live" writes; anything else records shadow writes beside the usual task.
+      LS_OPS_API_BASE: ${LS_OPS_API_BASE:-}
+      LS_OPS_API_KEY: ${LS_OPS_API_KEY:-}
+      LS_OPS_API_USER: ${LS_OPS_API_USER:-}
+      LS_OPS_API_MODE: ${LS_OPS_API_MODE:-shadow}
       APP_BASE_URL: ${APP_BASE_URL:-${NEXT_PUBLIC_APP_URL:-http://localhost:3000}}
       LABSTACK_CONFIRMATION_KEY: ${LABSTACK_CONFIRMATION_KEY:-}
       LABSTACK_CONFIRMATION_BASE_URL: ${LABSTACK_CONFIRMATION_BASE_URL:-https://console.labstack.in/confirmation}

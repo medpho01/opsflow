@@ -300,3 +300,13 @@ Replayed three times over Plum's last 60 kept messages. Run 1 left 39 silent bec
 From those runs: the lab is asked only what the message asks for, never to change what the store did not request; evidence that disagrees with itself is a handoff; the evidence now carries what the lab said in the last four days (recorded facts) and 48 h of messages about the order.
 
 Live wiring is `store/desk.ts` (`deskHandle`), called by the store reader before the old path for stores named in `AGENT_DESK_UNDERSTAND_STORES` (empty = off). It acts through the guard: a reply, the lab ask (a tagged person gets three minutes first), or a silent handoff; kinds outside the store's live scope are handed over as before; each plan is kept as an `agent_actions` row `desk_plan`. If the desk cannot run, the old path takes the message. The lab's answer still returns to the store through the existing relays.
+
+## The agent writes to LabStack: confirm and collected (28 Nov 2026)
+
+Scope agreed with the head of ops: two changes, at manual labs only (an API lab's status comes from its integration).
+- `ORDER_SCHEDULED` when the lab confirms in its group, from `CREATED` or `PENDING`;
+- `SAMPLE_COLLECTED` when the lab says so, naming the order (the evidence bar, 0.85).
+
+Through LabStack's Ops API (`console/opsApi.ts`, `POST /api/ops/actions`, HMAC-signed, the reply's signature checked). Config: `LS_OPS_API_BASE`, `LS_OPS_API_KEY`, `LS_OPS_API_USER` (the agent's own LabStack user), `LS_OPS_API_MODE` (`live`, else shadow). In shadow mode the write the agent would make is recorded (`agent_console_writes` status `SHADOW`) beside the usual task for a person; live, the order is re-read first (`writeStillValid`), the change is written with the evidence as the internal reason and a fixed customer reason, and a failed write falls back to the task. Such writes no longer wait for a click: the guard acts on them at manual labs when the evidence meets the bar. `scripts/ops-writes.ts` lists them; `ops-writes.ts check <id>` makes one signed no-op call to prove the key, clock and signature.
+
+Not yet: reschedule (the API has no field for the new time), cancel (a LabStack cancel does not reach the lab).

@@ -23,7 +23,9 @@ export const LEVELS: Level[] = ["SHADOW", "SUGGEST", "ACT_NOTIFY", "ACT"];
 
 /** Actions that may never be proposed, whatever the SOP says (hard rules 1 and 2). */
 const FORBIDDEN = new Set(["cancel", "reschedule", "change_tests", "refund", "message_patient", "call_patient"]);
-const ALLOWED_TRANSITIONS = new Set(["PHLEBO_STARTED", "SAMPLE_COLLECTED", "SAMPLE_DELIVERED", "PHLEBO_NO_SHOW", "PATIENT_MISSED"]);
+const ALLOWED_TRANSITIONS = new Set(["ORDER_SCHEDULED", "PHLEBO_STARTED", "SAMPLE_COLLECTED", "SAMPLE_DELIVERED", "PHLEBO_NO_SHOW", "PATIENT_MISSED"]);
+/** Status changes the agent makes in LabStack itself when the evidence meets the bar (executors/consoleWriter.ts). */
+const SELF_WRITTEN = new Set(["ORDER_SCHEDULED", "SAMPLE_COLLECTED"]);
 
 /** Default autonomy per action when no row says otherwise (DESIGN.md §3 step 7). */
 export const DEFAULT_LEVELS: Partial<Record<ActionName, Level>> = {
@@ -122,6 +124,11 @@ export function levelFor(state: Pick<GuardState, "autonomy">, action: ProposedAc
   if (action.params.alwaysSuggest === true && !NEVER_HELD.has(action.action) && LEVELS.indexOf(level) > LEVELS.indexOf("SUGGEST")) level = "SUGGEST";
   if (level === "SUGGEST" && NEVER_HELD.has(action.action)) level = "ACT";
   if (action.action === "status_write" && action.params.meetsBar === false) level = "SUGGEST";
+  // At a manual lab (an API lab's status comes from its integration), a confirmation or a collection
+  // the lab stated, naming the order, is written (or, without the API,
+  // handed to a person as a task) — never parked for a click nobody gives (28 Nov 2026: 178 such
+  // writes waited in review in 30 days and none was decided).
+  else if (action.action === "status_write" && action.params.meetsBar === true && action.params.alwaysSuggest !== true && SELF_WRITTEN.has(String(action.params.to)) && ctx.labTier === "C" && !specific) level = "ACT";
   return level;
 }
 

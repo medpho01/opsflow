@@ -100,7 +100,7 @@ export async function runLearn(now = new Date(), opts: { force?: boolean } = {})
       const answer = await askModel({
         purpose: "brain", maxTokens: 2500,
         system: [
-          "You review one hour of WhatsApp traffic between a diagnostics operations team (LabStack), its labs, and its store clients, plus the log of what the ops bot did.",
+          "You review the last few hours of WhatsApp traffic between a diagnostics operations team (LabStack), its labs, and its store clients, plus the log of what the ops bot did.",
           "Roles: BOT = the automated agent; TEAM = LabStack's people; LAB = a lab's staff; STORE = a client's staff; OPS = LabStack's internal group.",
           "Judge the BOT against what the TEAM did and what the counterparties needed. Be concrete: name the group and the order id when you can.",
           "Return ONLY JSON: {\"right\":[\"…\"],\"wrong\":[{\"order\":123|null,\"group\":\"…\",\"what\":\"…\",\"kind\":\"wording|timing|linking|rule|handover|repeat|missed\",\"fix\":\"…\"}],\"people\":[\"how people behaved, e.g. 'Orange answers combined asks within 5 min but ignores single-order nags'\"],\"unanswered\":[{\"group\":\"…\",\"who\":\"…\",\"text\":\"…\",\"order\":123|null}],\"cases\":[{\"side\":\"lab|store\",\"text\":\"the message verbatim\",\"expectedIntent\":\"status|report|slot|reschedule|cancel|change_tests|complaint|serviceability|new_booking|other|none\",\"expectedOrder\":123|null,\"lesson\":\"why this case matters\"}]}",

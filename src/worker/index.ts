@@ -142,15 +142,15 @@ export async function startWorker(): Promise<PgBoss> {
   await boss.schedule(QUEUES.scorecard, process.env.AGENT_SCORECARD_CRON || "30 10 * * 1", {}, { tz });
   // The day's numbers to each API lab, once its visits are over (brain/endOfDay.ts).
   await boss.schedule(QUEUES.endOfDay, process.env.AGENT_EOD_CRON || "30 20 * * *", {}, { tz });
-  // The hourly learning pass (brain/learn.ts): reads every group's last hour; slows itself down once lessons dry up.
-  await boss.schedule(QUEUES.learn, process.env.AGENT_LEARN_CRON || "7 * * * *", {}, { tz });
+  // The learning pass (brain/learn.ts), every 3 hours from 28 Nov 2026 (was hourly): reads every group since the last run; slows itself down once lessons dry up.
+  await boss.schedule(QUEUES.learn, process.env.AGENT_LEARN_CRON || "7 */3 * * *", {}, { tz });
   // The wording of every message kind is reviewed nightly against its engagement (brain/style.ts).
   await boss.schedule(QUEUES.style, process.env.AGENT_STYLE_CRON || "15 22 * * *", {}, { tz });
   // Every store desk grades itself against the team's replies (store/readiness.ts).
   await boss.schedule(QUEUES.readiness, process.env.AGENT_READINESS_CRON || "40 22 * * *", {}, { tz });
   // The outcome auditor (brain/outcomes-audit.ts): reads the groups as a person would and judges
   // whether the jobs got done — hourly in the day, and once at night on the whole day.
-  await boss.schedule(QUEUES.outcomes, process.env.AGENT_OUTCOMES_CRON || "20 8-21 * * *", {}, { tz });
+  await boss.schedule(QUEUES.outcomes, process.env.AGENT_OUTCOMES_CRON || "20 9-21/3 * * *", {}, { tz });
   await boss.schedule(QUEUES.outcomesDay, process.env.AGENT_OUTCOMES_DAY_CRON || "50 21 * * *", {}, { tz });
   // Self-diagnosis and healing (health.ts): every 5 minutes; alerts only on what it could not fix.
   await boss.schedule(QUEUES.health, process.env.AGENT_HEALTH_CRON || "*/5 * * * *", {}, { tz });

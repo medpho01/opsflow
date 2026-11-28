@@ -349,3 +349,15 @@ was not recognised as our team, so his question to Orange was recorded as the la
   or ask the lab, else a person takes it.
 - "<Name> Labstack" is our team, like "Labstack <Name>".
 - A team reply quoting a store message that names the order counts as the team having it.
+
+## 28 Nov 2026 — model spend
+
+`scripts/llm-spend.ts 7`: about ₹600 a day in a normal day: the outcome auditor ₹230 (hourly 8 am–9 pm on Opus,
+effort high), the Brain ₹200 (mostly the hourly learning pass), the live store desk ₹80–100, readers and the
+case worker ₹80. A 60-message desk replay costs ₹450–600 (28 Nov: ₹2,195 with three replays; the credits ran out).
+
+- Every model call caches its system prompt and logs cache reads and writes.
+- The auditor runs every 3 hours (9, 12, 3, 6, 9 pm) over a 3¼-hour window, plus the nightly full-day run
+  (`AGENT_OUTCOMES_CRON`, `AGENT_OUTCOMES_HOURS`). The learning pass runs every 3 hours and reads since its last run
+  (`AGENT_LEARN_CRON`). Expected: about ₹200 a day less. The live desk is unchanged.
+- Replays: run after a change to the desk, not routinely.

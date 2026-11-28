@@ -26,7 +26,8 @@ export async function runBrain(kind: BrainKind): Promise<Record<string, number>>
     case "learn": return runLearn();
     case "style": return runStyle();
     // The outcome auditor (brain/outcomes-audit.ts): hourly on the last 75 minutes, nightly on the day.
-    case "outcomes": return runOutcomeAudit(new Date(), { hours: 1.25, kind: "outcomes" });
+    // Every 3 hours from 28 Nov 2026 (was hourly; the auditor was 38% of model spend): the window covers the gap.
+    case "outcomes": return runOutcomeAudit(new Date(), { hours: Number(process.env.AGENT_OUTCOMES_HOURS ?? 3.25), kind: "outcomes" });
     case "outcomes_day": return runOutcomeAudit(new Date(), { hours: 15, kind: "outcomes_day" });
   }
 }

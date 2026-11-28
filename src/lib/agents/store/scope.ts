@@ -129,6 +129,12 @@ export const ABOUT_THE_BOT_RE = /\b(bot|automated|auto(matic)? (message|reply))\
 export async function humanSpokeAbout(input: { groupId: string; orderId: number; quotedWaId?: string | null; from: Date; to: Date; isTeam: (sender: string, jid: string | null) => unknown }): Promise<boolean> {
   const recent = await prisma.waMessage.findMany({ where: { groupId: input.groupId, ts: { gte: input.from, lte: input.to }, OR: [{ direction: "IN", fromMe: false }, { fromMe: true, intent: { notIn: ["AUTOMATED", "CONSOLE"] } }] }, select: { sender: true, senderJid: true, fromMe: true, text: true, replyToWaId: true }, take: 200 }).catch(() => []);
   const idRe = new RegExp(`(?<![\\d])#?${input.orderId}(?![\\d])`);
-  return recent.some((m) => (m.fromMe || !!input.isTeam(m.sender, m.senderJid)) && ((input.quotedWaId && m.replyToWaId === input.quotedWaId) || idRe.test(m.text ?? "")));
+  const ours = recent.filter((m) => m.fromMe || !!input.isTeam(m.sender, m.senderJid));
+  if (ours.some((m) => (input.quotedWaId && m.replyToWaId === input.quotedWaId) || idRe.test(m.text ?? ""))) return true;
+  // "Checking" in reply to the store's "101535 - why only partial reports…" is about #101535 too (28 Nov 2026).
+  const quotedIds = [...new Set(ours.map((m) => m.replyToWaId).filter((x): x is string => !!x))];
+  if (!quotedIds.length) return false;
+  const quoted = await prisma.waMessage.findMany({ where: { waMsgId: { in: quotedIds } }, select: { text: true } }).catch(() => []);
+  return quoted.some((q) => idRe.test(q.text ?? ""));
 }
 

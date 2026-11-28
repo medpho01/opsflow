@@ -150,7 +150,8 @@ export async function runDesk(input: DeskInput, opts: { check?: boolean } = {}):
   const understanding: Understanding = { question: one(String(p.question ?? ""), 300), topic: (p.topic as Understanding["topic"]) ?? "none", knows: one(String(p.knows ?? ""), 300), forPerson: p.for_person === true };
   const named = Number.isInteger(p.order_id) && cands.includes(Number(p.order_id)) ? Number(p.order_id) : null;
   let plan: DeskPlan = {
-    orderId: named ?? (cands.length === 1 ? cands[0] : input.orderId),
+    // A guessed order counts only when the model named it as the one this message is about.
+    orderId: named ?? (input.inferred ? null : cands.length === 1 ? cands[0] : input.orderId),
     action: (["answer", "ask_lab", "handoff", "silent"].includes(String(p.action)) ? p.action : "handoff") as DeskPlan["action"],
     reply: typeof p.reply === "string" && p.reply.trim() ? p.reply.trim().slice(0, 400) : null,
     labQuestion: typeof p.lab_question === "string" && p.lab_question.trim() ? p.lab_question.trim().slice(0, 300) : null,
@@ -158,7 +159,7 @@ export async function runDesk(input: DeskInput, opts: { check?: boolean } = {}):
     reason: one(String(p.reason ?? ""), 300), confidence: Math.max(0, Math.min(1, Number(p.confidence ?? 0.5))),
   };
   if (plan.action === "handoff" || plan.action === "silent") plan = { ...plan, reply: null, labQuestion: null };
-  plan = settle(plan, understanding, { orderId: plan.orderId, labReachable: plan.orderId != null ? reach(plan.orderId) : false });
+  plan = settle(plan, understanding, { orderId: plan.orderId, labReachable: plan.orderId != null ? reach(plan.orderId) : false, inferred: input.inferred });
   let check: DeskResult["check"] = null;
   if (opts.check !== false && plan.reply && (plan.action === "answer" || plan.action === "ask_lab")) {
     check = await checkReply(input, understanding, plan);
@@ -168,12 +169,15 @@ export async function runDesk(input: DeskInput, opts: { check?: boolean } = {}):
 }
 
 /** The rules the model may not bend, applied to its plan. Pure. */
-export function settle(plan: DeskPlan, u: Pick<Understanding, "forPerson">, input: Pick<DeskInput, "labReachable" | "orderId">): DeskPlan {
+export function settle(plan: DeskPlan, u: Pick<Understanding, "forPerson">, input: Pick<DeskInput, "labReachable" | "orderId" | "inferred">): DeskPlan {
   const hand = (why: string): DeskPlan => ({ ...plan, action: "handoff", reply: null, labQuestion: null, reason: why });
   if (u.forPerson && plan.action !== "silent") return { ...plan, action: "silent", reply: null, labQuestion: null, reason: "the message is for a person" };
   if (plan.action === "answer" && (!plan.reply || !plan.basis.length)) return hand("an answer with nothing in the evidence behind it");
   if (plan.action === "ask_lab" && (!input.labReachable || !plan.labQuestion || !input.orderId)) return hand(input.labReachable ? "no question for the lab, or no order to ask about" : "the lab cannot be asked in a group");
   if (plan.action === "answer" && plan.confidence < 0.7) return hand(`not sure enough to answer (${plan.confidence.toFixed(2)})`);
+  // On a guessed order, asking the lab is as much a claim as an answer (28 Nov 2026, #101535: a urine
+  // question sent to the lab at 0.60 about an order whose open question was its reports).
+  if (input.inferred && (plan.action === "answer" || plan.action === "ask_lab") && (!plan.orderId || plan.confidence < 0.7)) return hand(`the order was a guess and the desk is not sure it is this one (${plan.confidence.toFixed(2)})`);
   if (plan.reply && /@\d{6,}/.test(plan.reply)) return hand("the reply tags someone");
   return plan;
 }

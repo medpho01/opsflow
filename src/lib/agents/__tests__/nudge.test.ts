@@ -34,3 +34,25 @@ describe("a follow-up with no order id finds its order (28 Nov 2026)", () => {
     assert.equal(resolveSenderLast([{ ids: [] }]).orderId, null);
   });
 });
+
+import { settle, type DeskPlan } from "../store/understand";
+import { makeTeamMatcher } from "@/lib/wa/team";
+
+describe("a guessed order is not the order (28 Nov 2026, #101535)", () => {
+  const plan = (p: Partial<DeskPlan>): DeskPlan => ({ orderId: 101535, action: "ask_lab", reply: "#101535: asking the lab.", labQuestion: "Is urine pending?", basis: ["x"], reason: "", confidence: 0.6, ...p });
+  it("asking the lab on a guess needs the model to name the order and be sure", () => {
+    assert.equal(settle(plan({}), { forPerson: false }, { labReachable: true, orderId: 101535, inferred: true }).action, "handoff");
+    assert.equal(settle(plan({ orderId: null }), { forPerson: false }, { labReachable: true, orderId: null, inferred: true }).action, "handoff");
+    assert.equal(settle(plan({ confidence: 0.85 }), { forPerson: false }, { labReachable: true, orderId: 101535, inferred: true }).action, "ask_lab");
+  });
+  it("on a named order the old rule stands", () => {
+    assert.equal(settle(plan({}), { forPerson: false }, { labReachable: true, orderId: 101535 }).action, "ask_lab");
+  });
+  it("'Aryan Labstack' is our team, 'Labstack Operations' is the bot", () => {
+    const isTeam = makeTeamMatcher([]);
+    assert.ok(isTeam("Aryan Labstack", null));
+    assert.ok(isTeam("Labstack Veena", null));
+    assert.equal(isTeam("Labstack Operations", null), null);
+    assert.equal(isTeam("Varshini", null), null);
+  });
+});

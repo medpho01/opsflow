@@ -334,3 +334,18 @@ order could not be told.
 - `scripts/desk-replay.ts` uses the same resolver and prints how each follow-up was linked.
 - Also: usual slots were never loaded (an enum comparison failed); camp orders are named in the
   evidence and handed to a person.
+
+## 28 Nov 2026 — #101535: a urine follow-up asked about the wrong order
+
+Trace (`scripts/order-trace.ts 101535`): "any update on pending urine sample collection" named no order
+and was linked to #101535 because the same person had named it 5 minutes earlier ("why only partial
+reports"). The desk was told #101535 as a fact; it even noted the urine request was another order
+(BLR6475261), but asked Orange about urine on #101535 at 0.60 confidence. Separately, "Aryan Labstack"
+was not recognised as our team, so his question to Orange was recorded as the lab asking us and his
+"Checking" did not count as the team having the order.
+
+- An order the message neither names nor quotes is passed as a GUESS with the store's other orders named
+  in the last 8 h (same-sample requests first); the desk must name the order and be ≥ 0.7 sure to answer
+  or ask the lab, else a person takes it.
+- "<Name> Labstack" is our team, like "Labstack <Name>".
+- A team reply quoting a store message that names the order counts as the team having it.

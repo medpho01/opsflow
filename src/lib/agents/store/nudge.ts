@@ -101,3 +101,25 @@ export async function resolveNudge(input: { storeId: number; groupId: string; se
   }
   return resolveSenderLast(withIds);
 }
+
+/**
+ * The orders the store named in this group in the last `hours`, newest first — the other requests a
+ * guessed follow-up could be about. "Any update on pending urine sample collection" was about the
+ * morning's urine request on BLR6475261, not the reports question two minutes before (28 Nov 2026).
+ */
+export async function recentNamedOrders(input: { groupId: string; storeId: number; at: Date; written: Written; isTeam?: (sender: string, jid: string | null) => unknown; hours?: number; max?: number; about?: string }): Promise<number[]> {
+  const msgs = await prisma.waMessage.findMany({
+    where: { groupId: input.groupId, direction: "IN", fromMe: false, ts: { gte: new Date(input.at.getTime() - (input.hours ?? 8) * 3_600_000), lt: input.at } },
+    orderBy: { ts: "desc" }, take: 60, select: { text: true, sender: true, senderJid: true },
+  }).catch(() => []);
+  // A follow-up that names a sample ("pending urine sample") looks first at requests about that sample.
+  const sample = /\b(urine|stool|sputum|swab|semen)\b/i.exec(input.about ?? "")?.[1]?.toLowerCase();
+  const same: number[] = [];
+  const other: number[] = [];
+  for (const m of msgs) {
+    if (input.isTeam?.(m.sender, m.senderJid) || !m.text) continue;
+    const into = sample && m.text.toLowerCase().includes(sample) ? same : other;
+    for (const id of await input.written(m.text, input.storeId)) if (!same.includes(id) && !other.includes(id)) into.push(id);
+  }
+  return [...same, ...other].slice(0, input.max ?? 3);
+}

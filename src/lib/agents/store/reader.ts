@@ -22,7 +22,7 @@ import { liveStoreBody } from "../executors/storeReply";
 import { guard, loadGuardState } from "../guard/guard";
 import { fetchOrderSnapshot } from "../journey/window";
 import { deskHandle, deskStores } from "./desk";
-import { resolveNudge } from "./nudge";
+import { recentNamedOrders, resolveNudge } from "./nudge";
 import { ABOUT_THE_BOT_RE, addressedTeamMember, complaintSignal, humanSpokeAbout, labChaseable, makeLabScope } from "./scope";
 
 export type StoreIntent = "status" | "report" | "slot" | "reschedule" | "cancel" | "change_tests" | "new_booking" | "serviceability" | "complaint" | "noise" | "other";
@@ -395,7 +395,9 @@ export async function runStoreReader(now = new Date()): Promise<StoreReaderResul
       const engaged = (await Promise.all(links.map((l) => teamEngaged(m.groupId, l.orderId, m.ts, isTeam)))).some(Boolean);
       // An order the message neither names nor quotes is a guess the desk must confirm from the message.
       const inferred = !m.replyToWaId && links.every((l) => ["SENDER_LAST", "SENDER_LAST_MANY", "THREAD", "ONLY_OPEN", "SENDER_RECENT"].includes(l.via));
-      const done = engaged ? null : await deskHandle({ message: { id: m.id, waMsgId: m.waMsgId, groupId: m.groupId, senderJid: m.senderJid, ts: m.ts, text, quotedText: quoted?.text ?? null }, storeId: g.storeId!, orderIds: links.map((l) => l.orderId), tagged: !!addressed, inferred, state, isTeam, now })
+      // A guess comes with the other orders the store named today, so the desk can pick the right one.
+      const orderIds = inferred ? [...new Set([...links.map((l) => l.orderId), ...(await recentNamedOrders({ groupId: m.groupId, storeId: g.storeId!, at: m.ts, written: writtenOrders, isTeam, about: text }))])].slice(0, 3) : links.map((l) => l.orderId);
+      const done = engaged ? null : await deskHandle({ message: { id: m.id, waMsgId: m.waMsgId, groupId: m.groupId, senderJid: m.senderJid, ts: m.ts, text, quotedText: quoted?.text ?? null }, storeId: g.storeId!, orderIds, tagged: !!addressed, inferred, state, isTeam, now })
         .catch((error) => { console.error(`[Agents] store pass: desk failed on ${m.id}:`, error instanceof Error ? error.message : error); return null; });
       if (done) { result.linked += links.length; result.answered += done.executed; result.review += done.review; continue; }
     }

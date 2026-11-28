@@ -107,6 +107,20 @@ export async function runAtRiskBatch(now = new Date()): Promise<{ stores: number
   return result;
 }
 
+/**
+ * Why a home visit is likely late, from the console alone (SOP likelyLate, 28 Nov 2026): no phlebo by
+ * the slot + noPhleboAtMin, or nothing collected by the slot + notCollectedAfterMin. Null when neither.
+ * `past` is minutes since the slot. Pure.
+ */
+export function likelyLateWhy(o: { orderStatus: string; phleboName?: string | null }, past: number, t?: { noPhleboAtMin: number; notCollectedAfterMin: number } | null): "no_phlebo" | "not_collected" | null {
+  const noPhleboAt = t?.noPhleboAtMin ?? 0; const notCollectedAfter = t?.notCollectedAfterMin ?? 30;
+  if (reached(o.orderStatus, "PATIENT_VISITED")) return null;
+  const hasPhlebo = reached(o.orderStatus, "PHLEBO_ASSIGNED") || !!o.phleboName?.trim();
+  if (!hasPhlebo && past >= noPhleboAt) return "no_phlebo";
+  if (past >= notCollectedAfter) return "not_collected";
+  return null;
+}
+
 /** A late visit older than this is not news any more: the day's summary and the tasks carry it. */
 export const LATE_MAX_AGE_MIN = 6 * 60;
 
@@ -122,10 +136,10 @@ export function lateState(status: string, phlebo: string | null | undefined): st
 
 export function lateText(lines: LateLine[]): string {
   return [
-    `⏰ *Running late — not collected yet (${lines.length})*`,
+    `⏰ *Likely running late (${lines.length})*`,
     ...lines.map((o, i) => `${i + 1}. #${o.orderId} · ${o.name} · ${o.time} · ${o.lab} — ${o.state}`),
     "",
-    "We're following up with the lab and will update here. If the customer wants a new slot, share it here.",
+    "We've asked the lab and will update here. If the customer wants a new slot, share it here.",
   ].join("\n");
 }
 
@@ -158,17 +172,15 @@ export async function runLateBatch(now = new Date()): Promise<{ stores: number; 
   if (!open.length) return result;
   const snaps = await fetchOrderSnapshots(open.map((j) => j.orderId)).catch(() => new Map());
   const [dir, sops] = await Promise.all([loadDirectory(), loadLiveSops()]);
-  const lateAt = (labId: number, storeId: number | null, orderType: string) => {
-    const sop = paramsFor(sops.get("LAB"), { labTier: tierOf(dir, labId), labId, storeId, orderType });
-    return (sop?.asks.sample_collected?.dueOffsetMin ?? 30) + (sop?.lateAfterMin ?? 30);
-  };
+  const sopFor = (labId: number, storeId: number | null, orderType: string) => paramsFor(sops.get("LAB"), { labTier: tierOf(dir, labId), labId, storeId, orderType });
   const late = open.filter((j) => {
     const o = snaps.get(j.orderId);
     if (!o?.appointmentTime) return false;
     // Reached the patient, moved, missed or cancelled: not "running late". An unknown status is not guessed at.
     if (rankOf(o.orderStatus) < 0 || reached(o.orderStatus, "PATIENT_VISITED") || ["RESCHEDULED", "KIT_DISPATCHED"].includes(o.orderStatus)) return false;
     const past = (now.getTime() - o.appointmentTime.getTime()) / 60_000;
-    return past >= lateAt(j.labId!, j.storeId, j.orderType) && past <= LATE_MAX_AGE_MIN;
+    if (past > LATE_MAX_AGE_MIN) return false;
+    return likelyLateWhy(o, past, sopFor(j.labId!, j.storeId, j.orderType)?.likelyLate) != null;
   });
   if (!late.length) return result;
 

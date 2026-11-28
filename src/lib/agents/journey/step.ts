@@ -1066,7 +1066,12 @@ export function step(input: StepInput): StepOutput {
     // lateAfterMin with no collection, "phlebo started" is not an answer (10 Nov 2026: 36 of 39 late
     // Orange visits were never asked about because the console had moved).
     // A phlebo who has reached the patient is not late — the console is only catching up.
-    const plainlyLate = preVisit && minutesToSlot != null && -minutesToSlot >= collectedAfterMin + (sop?.lateAfterMin ?? 30) && !reached(order.orderStatus, "PATIENT_VISITED");
+    // …or likely late from the console alone (SOP likelyLate, 28 Nov 2026): no phlebo by the slot, or
+    // nothing collected 30 min after it. The lab is asked at the moment the store is told.
+    const likely = sop?.likelyLate;
+    const noPhlebo = !reached(order.orderStatus, "PHLEBO_ASSIGNED") && !order.phleboName.trim();
+    const plainlyLate = preVisit && minutesToSlot != null && !reached(order.orderStatus, "PATIENT_VISITED")
+      && (-minutesToSlot >= Math.min(collectedAfterMin + (sop?.lateAfterMin ?? 30), likely?.notCollectedAfterMin ?? 30) || (noPhlebo && -minutesToSlot >= (likely?.noPhleboAtMin ?? 0)));
     const consoleAnswers = preVisit && !plainlyLate && consoleIsLive(order, input.labTier, now, sop?.consoleQuietMin, collectedAfterMin);
     if (consoleAnswers && order.statusUpdatedAt) wakeAt.push(order.statusUpdatedAt.getTime() + ((sop?.consoleQuietMin ?? CONSOLE_QUIET_MIN) + 1) * MIN);
     // …and half an hour after the visit, when an update from before it stops counting.
@@ -1074,7 +1079,7 @@ export function step(input: StepInput): StepOutput {
     if (consoleAnswers && slot) wakeAt.push(slot.getTime() + (collectedAfterMin + (sop?.lateAfterMin ?? 30) + 1) * MIN);
     // An API lab is not asked about the visit between the visit and its own "collected by" time, quiet
     // console or not: Redcliffe's console shows collected at +45 on a normal day (30 Oct 2026 analysis).
-    const apiPostVisitEarly = input.labTier != null && input.labTier !== "C" && preVisit && minutesToSlot != null && minutesToSlot < 0 && -minutesToSlot < collectedAfterMin;
+    const apiPostVisitEarly = !plainlyLate && input.labTier != null && input.labTier !== "C" && preVisit && minutesToSlot != null && minutesToSlot < 0 && -minutesToSlot < collectedAfterMin;
     if (apiPostVisitEarly && slot) wakeAt.push(slot.getTime() + (collectedAfterMin + 1) * MIN);
     // An API lab asked "phlebo needed?" ten minutes before the visit answers "collection in
     // progress" (Orange, 25 Oct 2026): LabStack has not caught up. Inside the last quarter
@@ -1084,7 +1089,7 @@ export function step(input: StepInput): StepOutput {
     // time from before the reschedule). Asked again once the visit is near.
     const etaTooEarly = ask?.intent === "ETA" && minutesToSlot != null && minutesToSlot > ETA_EARLIEST_MIN;
     if (etaTooEarly && slot) wakeAt.push(slot.getTime() - ETA_EARLIEST_MIN * MIN);
-    const apiPhleboTooLate = input.labTier != null && input.labTier !== "C" && next.name === "phlebo_assigned" && minutesToSlot != null && minutesToSlot < 15;
+    const apiPhleboTooLate = !plainlyLate && input.labTier != null && input.labTier !== "C" && next.name === "phlebo_assigned" && minutesToSlot != null && minutesToSlot < 15;
     const visitLongPast = preVisit && minutesToSlot != null && minutesToSlot < -120;
     // An API lab's console names the phlebo and starts the visit by itself: before the visit the
     // group gets an ask and one reminder, never a manager escalation (27 Oct 2026: ten Orange
@@ -1092,7 +1097,9 @@ export function step(input: StepInput): StepOutput {
     // is two hours past with no update, the lab is asked in its group — an ask and a reminder —
     // and only then is a person told (28 Oct 2026: "Collection stuck" tasks reached the ops group
     // at two hours with the lab never asked; such things are chased with the lab).
-    const apiLadderCapped = input.labTier != null && input.labTier !== "C" && preVisit && minutesToSlot != null && minutesToSlot >= -120 && a.n > Math.max(0, ladder.indexOf("reminder"));
+    // A likely-late visit at an API lab is asked about once at that moment, past the pre-visit cap — once.
+    const askedSinceSlot = !!a.at && slot != null && Date.parse(a.at) >= slot.getTime();
+    const apiLadderCapped = !(plainlyLate && !askedSinceSlot) && input.labTier != null && input.labTier !== "C" && preVisit && minutesToSlot != null && minutesToSlot >= -120 && a.n > Math.max(0, ladder.indexOf("reminder"));
     // Report chases at API labs are paused unless the SOP turns them on; a store's question still goes (5b).
     const reportPaused = next.name === "report_delivered" && input.labTier != null && input.labTier !== "C" && !(sop?.reportChase?.apiLabs ?? false);
     const postVisitStatus = preVisit && minutesToSlot != null && minutesToSlot < 0 && ["phlebo_assigned", "phlebo_reached", "patient_visited", "confirmed", "visit_confirmed"].includes(next.name) && (ask?.intent === "ETA" || ask?.intent === "PHLEBO" || ask?.intent === "UNCONFIRMED");
@@ -1129,6 +1136,8 @@ export function step(input: StepInput): StepOutput {
     } else if (from === "LAB" && ask && started && gapOk && !holding && !reportPaused && !etaTooEarly && !apiPhleboTooLate && !consoleAnswers && !apiLadderCapped && !apiPostVisitEarly) {
       let rungIndex = a.n;
       if (brokenPromises >= sop.brokenPromisesSkip && rungIndex > 0 && rungIndex < ladder.length - 1) rungIndex += 1;
+      // …and as a question to the group, never a manager escalation in the visit's first two hours.
+      if (plainlyLate && input.labTier != null && input.labTier !== "C" && minutesToSlot != null && minutesToSlot >= -120 && ladder[rungIndex] !== "ask" && ladder.includes("reminder")) rungIndex = ladder.indexOf("reminder");
       const rung = ladder[Math.min(rungIndex, ladder.length - 1)];
       rungLabel = rung;
       // Urgent before the visit when it is close; urgent after it while it is recent — a visit an

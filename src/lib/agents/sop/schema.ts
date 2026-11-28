@@ -100,6 +100,10 @@ export const sopParamsSchema = z.object({
   urgentAfterVisitMin: z.number().int().min(0).default(240),
   /** Minutes past the lab's own "collected by" time (asks.sample_collected.dueOffsetMin) with no collection: the visit is late — the lab is asked whatever its console shows, and the store is told. */
   lateAfterMin: z.number().int().min(0).default(30),
+  /** When a home visit is likely late, from the console alone (28 Nov 2026, LabStack history): no phlebo
+   *  assigned by the slot + noPhleboAtMin, or nothing collected by the slot + notCollectedAfterMin. The
+   *  store is told and the lab asked at that moment, without waiting for the lab. */
+  likelyLate: z.object({ noPhleboAtMin: z.number().int().min(-30).default(0), notCollectedAfterMin: z.number().int().min(0).default(30) }).prefault({}),
   /** A store request waiting on the lab / on our team is reminded after this long. */
   storeRemindLabMin: z.number().int().min(10).default(60),
   storeRemindOpsMin: z.number().int().min(10).default(45),
@@ -144,6 +148,8 @@ export const sopParamsSchema = z.object({
     /** As soon as an order is placed: the details and the confirmation link (orders gather for a few minutes). */
     newOrder: z.object({ enabled: z.boolean().default(true) }).prefault({}),
     eveningList: z.object({ enabled: z.boolean().default(true), at: z.string().regex(/^\d{2}:\d{2}$/).default("19:00") }).prefault({}),
+    /** The day's numbers to the lab's group in the evening (brain/endOfDay.ts): on by SOP for API labs. */
+    endOfDay: z.object({ enabled: z.boolean().default(false) }).prefault({}),
   }).prefault({}),
 });
 export type SopParams = z.infer<typeof sopParamsSchema>;

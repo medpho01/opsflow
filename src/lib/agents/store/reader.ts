@@ -358,7 +358,9 @@ export async function runStoreReader(now = new Date()): Promise<StoreReaderResul
       // Ask once for the order id (FR-9.2), only for questions that need one — and never inside a
       // thread with a person: a reply to a message that is not ours is theirs to handle. A nudge
       // that could mean two or three open threads is asked which ("#a or #b?").
-      if (!forPerson && ["status", "report", "slot", "reschedule", "cancel", "change_tests"].includes(intent) && state.desks.get(`STORE:STORE:${g.storeId}`) === "LIVE") {
+      // Never for a store whose desk understands the thread (desk.ts): "Which order is this about?" read
+      // as the bot not following the conversation (28 Nov 2026, the head of ops). A person takes it.
+      if (!forPerson && !understands.has(g.storeId!) && ["status", "report", "slot", "reschedule", "cancel", "change_tests"].includes(intent) && state.desks.get(`STORE:STORE:${g.storeId}`) === "LIVE") {
         const which = whichOrderQuestion(candidates);
         const body = which ?? (wroteAnId ? await liveStoreBody("STORE_UNKNOWN_ORDER_ID") : await liveStoreBody("STORE_ASK_ORDER_ID"));
         const unknown = wroteAnId ? explicitOrderIds(text).map((id) => `#${id}`).join(", ") : "";

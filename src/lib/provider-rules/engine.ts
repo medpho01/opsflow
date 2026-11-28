@@ -26,6 +26,7 @@ import { NEW_ORDER_INTENT, batchIntentOf, currentSlot, intentRank, isSlotOpen, n
 import { newOrderReleaseAt } from "./new-order";
 import { buildEntries, summaryVariables } from "./summary";
 import { loadLiveSops, paramsFor, type LiveSop } from "@/lib/agents/sop/load";
+import { loadDirectory, tierOf } from "@/lib/agents/directory";
 import { styledBody } from "@/lib/agents/style";
 import { ensureMigratedToRules } from "./migrate";
 import { TIME_ZONE } from "./format";
@@ -348,6 +349,7 @@ async function runSummaries(
     select: { ruleId: true, entityId: true },
   });
   const done = new Set(sent.map((row) => `${row.ruleId}:${row.entityId}`));
+  const dir = await loadDirectory().catch(() => null);
   // The evening list is SOP policy (params.briefings.eveningList): its time and on/off come from
   // the LAB SOP, resolved per lab, not from the rule row (27 Oct 2026).
   let count = 0;
@@ -358,7 +360,8 @@ async function runSummaries(
       if (rule.builtInKey === "SUMMARY_PENDING_REPORTS") continue;
       let timed = rule;
       if (rule.builtInKey === "SUMMARY_TOMORROW") {
-        const ev = paramsFor(sops.get("LAB"), { labTier: null, labId: lab.labId, storeId: null, orderType: "HOME_SAMPLE" })?.briefings?.eveningList;
+        // Resolved with the lab's tier: an API lab's evening list is off by SOP (28 Nov 2026).
+        const ev = paramsFor(sops.get("LAB"), { labTier: dir ? tierOf(dir, lab.labId) : null, labId: lab.labId, storeId: null, orderType: "HOME_SAMPLE" })?.briefings?.eveningList;
         if (ev) {
           if (!ev.enabled) continue;
           const [h, m] = ev.at.split(":").map(Number);

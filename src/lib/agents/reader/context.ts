@@ -13,6 +13,9 @@ import { fetchOrderSnapshot } from "../journey/window";
 import { openRecollectFor } from "../journey/run";
 import { fetchOrderContactDetails } from "@/lib/non-api-labs/order-details";
 import { isAutomated, loadTeam, makeTeamMatcher } from "@/lib/wa/team";
+import { reached } from "../journey/policy";
+import { reportEta } from "../journey/reportEta";
+import { typicalSlotsFor } from "../slots";
 
 const TZ = () => process.env.TIMEZONE || "Asia/Kolkata";
 const RECENT_MS = 2 * 3_600_000;
@@ -46,7 +49,7 @@ export async function contextFor(orderIds: number[], at: Date, opts: { groupId?:
     for (const id of ids) {
       const [o, j, recollect] = await Promise.all([
         fetchOrderSnapshot(id).catch(() => null),
-        prisma.agentJourney.findUnique({ where: { orderId: id }, select: { waitingFor: true, subStates: true } }).catch(() => null),
+        prisma.agentJourney.findUnique({ where: { orderId: id }, select: { waitingFor: true, subStates: true, checkpoints: { where: { name: "sample_collected", status: "MET" }, select: { metAt: true } } } }).catch(() => null),
         openRecollectFor(id, at),
       ]);
       if (!o) continue;
@@ -57,6 +60,23 @@ export async function contextFor(orderIds: number[], at: Date, opts: { groupId?:
       const tests = [...(d?.packages ?? []).map((p) => `${p.name}${p.tests.length ? ` (${p.tests.slice(0, 20).join(", ")}${p.tests.length > 20 ? ", …" : ""})` : ""}`), ...(d?.directTests ?? [])].join("; ");
       const head = `Order #${id}${o.labRef ? ` (lab ref ${o.labRef})` : ""} · lab ${o.labName ?? o.labId} · LabStack: ${o.orderStatus}${o.appointmentTime ? `, visit ${o.appointmentTime.toLocaleString("en-IN", { timeZone: TZ(), weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}`;
       const lines = [head, ...(tests ? [`Tests: ${oneLine(tests, 400)}`] : []), ...openLines(then ? null : j, recollect)];
+      // What a person would look up before answering (28 Nov 2026: answers were "checking with the lab"
+      // when the phlebo, the visit's lateness or the usual report time were already known).
+      if (opts.facts) {
+        const fmt = (d: Date) => d.toLocaleString("en-IN", { timeZone: TZ(), weekday: "short", hour: "numeric", minute: "2-digit" });
+        if (o.phleboName?.trim()) lines.push(`Phlebo: ${oneLine(o.phleboName, 60)}`);
+        const visited = reached(o.orderStatus, "PATIENT_VISITED");
+        if (o.appointmentTime && !visited && !["CANCELED", "CANCELLED", "RESCHEDULED", "PATIENT_MISSED"].includes(o.orderStatus)) {
+          const past = Math.round((at.getTime() - o.appointmentTime.getTime()) / 60_000);
+          if (past > 0) lines.push(`Visit: ${past} min past the slot and LabStack does not show the phlebo reaching or collecting${o.phleboName?.trim() ? "" : "; no phlebo assigned"}.`);
+        }
+        const collectedAt = j?.checkpoints?.[0]?.metAt ?? null;
+        if (o.labId != null && collectedAt && reached(o.orderStatus, "SAMPLE_COLLECTED") && o.orderStatus !== "REPORT_DELIVERED") {
+          const eta = await reportEta(o.labId, (d?.packages ?? []).map((p) => p.name), collectedAt, at).catch(() => null);
+          if (eta) lines.push(`Report: sample collected ${fmt(collectedAt)}; at this lab ${eta.basis === "package" ? "this package" : "a report"} is ready within ${eta.p80h} h for 80% of orders (${eta.n} orders, last 60 days) → expected by ${fmt(eta.expectedAt)}${eta.overdueH != null ? `; OVERDUE by ${eta.overdueH} h — chase the lab` : ""}.`);
+        }
+        if (o.labId != null) { const slots = await typicalSlotsFor(o.labId, o.labName).catch(() => null); if (slots) lines.push(`Usual slots: ${slots}.`); }
+      }
       // The last messages about it, in any group, ours and the team's included.
       const needles = [`#${id}`, String(id), ...(o.labRef ? [o.labRef] : [])];
       const recent = await prisma.waMessage.findMany({

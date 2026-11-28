@@ -51,7 +51,7 @@ export const LAB_SOP_V1: SopBody = parseSop({
     },
     riskThresholds: { medium: 3, high: 5 },
     warnStoreBeforeMin: 120,
-    consoleQuietMin: 90, reportRungGapMin: 1440, urgentAfterVisitMin: 240, lateAfterMin: 30, reaskEveryMin: 1440,
+    consoleQuietMin: 90, reportRungGapMin: 1440, urgentAfterVisitMin: 240, lateAfterMin: 30, likelyLate: { noPhleboAtMin: 0, notCollectedAfterMin: 30 }, reaskEveryMin: 1440,
     briefings: { newOrder: { enabled: true }, eveningList: { enabled: true, at: "19:00" } },
     batching: { gatherMin: 15, perHourCap: 3, perDayCap: 10, minGapMin: 20, reportMaxAgeDays: 5 },
     storeRelay: { consoleChanges: "digest" },
@@ -79,6 +79,8 @@ export const LAB_SOP_V1: SopBody = parseSop({
     { when: { labId: 2 }, set: { asks: { sample_collected: { dueOffsetMin: 90 } } } },
     // API labs: the portal is the first rung when an order runs late (FR-17.2).
     { when: { labTier: "A" }, set: { ladder: ["portal_read", "ask", "reminder", "manager_whatsapp", "task", "stuck"] } },
+    // API labs have tomorrow's orders in their own systems: no evening list; an end-of-day summary instead (28 Nov 2026).
+    { when: { labTier: "A" }, set: { briefings: { eveningList: { enabled: false }, endOfDay: { enabled: true } } } },
     { when: { labTier: "B" }, set: { ladder: ["portal_read", "ask", "reminder", "manager_whatsapp", "task", "stuck"] } },
     // Manual labs: no portal; chase early and the night before (FR-2.5).
     { when: { labTier: "C" }, set: { asks: { phlebo_assigned: { intent: "PHLEBO", dueOffsetMin: -120, leadMin: 0, graceMin: 180, urgentWithinMin: 90, nightBefore: true } } } },
@@ -95,6 +97,8 @@ export const LAB_SOP_V1: SopBody = parseSop({
     "params.reportRungGapMin": { min: 240, max: 2880 },
     "params.urgentAfterVisitMin": { min: 60, max: 480 },
     "params.lateAfterMin": { min: 10, max: 120 },
+    "params.likelyLate.noPhleboAtMin": { min: -30, max: 30 },
+    "params.likelyLate.notCollectedAfterMin": { min: 15, max: 90 },
     "params.reaskEveryMin": { min: 240, max: 2880 },
     "params.batching.gatherMin": { min: 5, max: 45 },
     "params.batching.perHourCap": { min: 1, max: 6 },
@@ -117,13 +121,14 @@ export const LAB_SOP_V1: SopBody = parseSop({
     consoleQuietMin: "27 Oct 2026: an Orange order updated at 7:50 was never asked about at 10:00 — live means updated in the last 90 min",
     reportRungGapMin: "27 Oct 2026: a 20-day report backlog must climb its ladder a day at a time",
     storeExceptionPhrases: "27 Oct 2026: '94669 - phlebo no show' (Plum) — the lab is asked at once, whatever the console shows",
+    likelyLate: "28 Nov 2026, head of ops: 'for a 7 AM appointment it asks at 8 and tells the store at 8:30 — this is a post mortem'. LabStack history (Oct 2025–Apr 2026, 25,600 API-lab visits): with no phlebo assigned at the slot, 42% of Orange and 70% of Thyrocare and Redcliffe visits ended over an hour late or failed (7%, 36%, 40% with one assigned); with nothing collected 30 min after the slot, 56% at Orange and 65% at Thyrocare. Labs mark a failed visit a median 65 min (Thyrocare) and 104 min (Redcliffe) after the slot, up to 4.5 h — so the store is told from the console, not from the lab",
     lateAfterMin: "10 Nov 2026: 36 of 39 late Orange visits and 45 of 54 at Redcliffe were never asked about — the console had moved ('phlebo started') so it counted as answering; and no store heard a visit was late until it asked. Late is the lab's usual collected-by time plus this; then the lab is asked and the store told",
     urgentAfterVisitMin: "27 Oct 2026: Redcliffe's phlebo started 7:09 for an 8:00 visit and went quiet; 'on time?' waited for the 10:30 slot",
     reaskEveryMin: "27 Oct 2026: after one task the agent never asked Advaith again; a manual lab's reply is the only source, so ask daily until the console moves",
     reportChase: "29 Oct 2026: report-pending lists to Orange, Thyrocare and Redcliffe paused by the head of ops — no replies, and they buried same-day threads; relayed only when a store asks. Manual labs are always chased",
     storeRelay: "29 Oct 2026: reschedules and cancellations one message each were most of the bot's Plum traffic and read as noise; they go in the summary, failures the customer must act on (RNR, sample owed, lab cannot) still go at once",
     batching: "29 Oct 2026: status asks waited for 11:00, 13:30, 16:00 and 18:30 slots — a hangover from hand-sent batches; the agent notices a late order the minute it is late, gathers 15 min so a morning's lateness is one message, and is capped per hour and per day instead",
-    briefings: "27 Oct 2026: the new-order message and the evening list are SOP policy, not per-lab rules — the list stopped for Advaith and Star when their desks went LIVE",
+    briefings: "28 Nov 2026, head of ops: API labs need no evening list of tomorrow's orders (it is in their system); they get an end-of-day summary of the day's numbers instead. 27 Oct 2026: the new-order message and the evening list are SOP policy, not per-lab rules — the list stopped for Advaith and Star when their desks went LIVE",
   },
 });
 

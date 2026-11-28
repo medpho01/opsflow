@@ -24,13 +24,14 @@ import { verifyAgentTasks } from "@/lib/agents/executors/verify";
 import { runStorePass } from "@/lib/agents/store/pass";
 import { runBrain } from "@/lib/agents/brain";
 import { runLabScorecards } from "@/lib/agents/brain/scorecard";
+import { runLabEndOfDay } from "@/lib/agents/brain/endOfDay";
 import { runStoreDigests } from "@/lib/agents/store/digest";
 import { runHealth } from "@/lib/agents/health";
 import { runReadiness } from "@/lib/agents/store/readiness";
 
 export const QUEUES = {
   sweep: "agent.sweep", wake: "journey.wake", urgent: "dispatch.urgent", flush: "dispatch.flush", risk: "risk.batch",
-  verify: "tasks.verify", store: "store.pass", monitor: "brain.monitor", nightly: "brain.nightly", review: "brain.review", scorecard: "lab.scorecard",
+  verify: "tasks.verify", store: "store.pass", monitor: "brain.monitor", nightly: "brain.nightly", review: "brain.review", scorecard: "lab.scorecard", endOfDay: "lab.endofday",
   digest: "store.digest", health: "agent.health", learn: "brain.learn", style: "brain.style", readiness: "store.readiness",
   outcomes: "brain.outcomes", outcomesDay: "brain.outcomes.day",
 } as const;
@@ -66,6 +67,7 @@ export async function startWorker(): Promise<PgBoss> {
   await single(QUEUES.nightly, 1800);
   await single(QUEUES.review, 3600);
   await single(QUEUES.scorecard, 1200);
+  await single(QUEUES.endOfDay, 1200);
   await single(QUEUES.digest, 600);
   await single(QUEUES.health, 280);
   await single(QUEUES.learn, 3000);
@@ -124,6 +126,7 @@ export async function startWorker(): Promise<PgBoss> {
   await boss.work(QUEUES.health, { batchSize: 1, pollingIntervalSeconds: 10 }, async () => timed("health", async () => { const r = await runHealth(new Date()); return { problems: r.problems }; }));
   // Queue the cards, then flush at once: the 10:30 dispatch may already have run.
   await boss.work(QUEUES.digest, { batchSize: 1, pollingIntervalSeconds: 10 }, async () => timed("store digests", async () => { const r = await runStoreDigests(new Date()); const f = await flushOutbox(new Date()); return { ...r, messages: f.messages }; }));
+  await boss.work(QUEUES.endOfDay, { batchSize: 1, pollingIntervalSeconds: 10 }, async () => timed("lab end of day", async () => { const r = await runLabEndOfDay(new Date()); const f = await flushOutbox(new Date()); return { ...r, sentNow: f.messages }; }));
   await boss.work(QUEUES.scorecard, { batchSize: 1, pollingIntervalSeconds: 10 }, async () => timed("lab scorecards", async () => { const r = await runLabScorecards(new Date()); const f = await flushOutbox(new Date()); return { ...r, sent: f.messages }; }));
 
   const tz = TZ();
@@ -137,6 +140,8 @@ export async function startWorker(): Promise<PgBoss> {
   await boss.schedule(QUEUES.nightly, process.env.AGENT_NIGHTLY_CRON || "30 21 * * *", {}, { tz });
   await boss.schedule(QUEUES.review, process.env.AGENT_REVIEW_CRON || "0 22 * * *", {}, { tz }); // daily (was Sunday) — 25 Oct 2026
   await boss.schedule(QUEUES.scorecard, process.env.AGENT_SCORECARD_CRON || "30 10 * * 1", {}, { tz });
+  // The day's numbers to each API lab, once its visits are over (brain/endOfDay.ts).
+  await boss.schedule(QUEUES.endOfDay, process.env.AGENT_EOD_CRON || "30 20 * * *", {}, { tz });
   // The hourly learning pass (brain/learn.ts): reads every group's last hour; slows itself down once lessons dry up.
   await boss.schedule(QUEUES.learn, process.env.AGENT_LEARN_CRON || "7 * * * *", {}, { tz });
   // The wording of every message kind is reviewed nightly against its engagement (brain/style.ts).

@@ -608,8 +608,10 @@ describe("the console answers only while it keeps updating (27 Oct 2026)", () =>
       return r.actions.some((a) => a.desk === "LAB" && (a.action === "ask" || a.action === "reminder"));
     };
     assert.equal(asked(4, 15), false); assert.equal(asked(4, 21), true);   // Orange Bangalore
-    assert.equal(asked(14, 31), false); assert.equal(asked(14, 46), true); // Thyrocare
-    assert.equal(asked(2, 31), false); assert.equal(asked(2, 60), false); assert.equal(asked(2, 91), true); // Redcliffe
+    // From 28 Nov 2026 nothing collected 30 min after the slot is "likely late" (SOP likelyLate) at every
+    // lab: Thyrocare and Redcliffe are asked then, not at +45 and +90.
+    assert.equal(asked(14, 25), false); assert.equal(asked(14, 31), true); // Thyrocare
+    assert.equal(asked(2, 25), false); assert.equal(asked(2, 31), true);   // Redcliffe
   });
   it("half an hour after the visit, only an update since the visit counts (30 Oct 2026, Orange #94868: asked at 9:25 for an 8:00 visit)", () => {
     const o = order({ orderStatus: "PHLEBO_STARTED", appointmentTime: at("2026-10-30T02:30:00Z"), statusUpdatedAt: at("2026-10-30T02:20:00Z") }); // visit 8:00, "phlebo started" 7:50
@@ -798,12 +800,12 @@ describe("the store is never told what the console cannot support (10 Nov 2026, 
 });
 
 describe("a plainly late visit is asked about whatever the console shows (10 Nov 2026)", () => {
-  it("Orange: 'phlebo started' after the slot holds the ask until slot + 20 + 30 min, then the lab is asked", () => {
+  it("Orange: 'phlebo started' after the slot holds the ask until slot + 30 min (SOP likelyLate), then the lab is asked", () => {
     const slotAt = at("2026-11-10T03:30:00Z"); // 9:00 am IST
     const o = order({ labId: 4, appointmentTime: slotAt, orderStatus: "PHLEBO_STARTED", phleboName: "Ravi", statusUpdatedAt: at("2026-11-10T03:40:00Z") });
-    const early = step({ now: at("2026-11-10T04:05:00Z"), order: o, journey: null, checkpoints: [], events: [], sop: SOP_A, labTier: "A", timeZone: IST }); // +35
+    const early = step({ now: at("2026-11-10T03:55:00Z"), order: o, journey: null, checkpoints: [], events: [], sop: SOP_A, labTier: "A", timeZone: IST }); // +25
     assert.ok(!early.actions.some((a) => a.desk === "LAB" && a.action === "ask"), JSON.stringify(acts(early)));
-    const late = step({ now: at("2026-11-10T04:22:00Z"), order: o, journey: early.journey, checkpoints: early.checkpoints, events: [], sop: SOP_A, labTier: "A", timeZone: IST }); // +52
+    const late = step({ now: at("2026-11-10T04:01:00Z"), order: o, journey: early.journey, checkpoints: early.checkpoints, events: [], sop: SOP_A, labTier: "A", timeZone: IST }); // +31
     const ask = late.actions.find((a) => a.desk === "LAB" && a.action === "ask");
     assert.ok(ask, JSON.stringify(acts(late)));
     assert.equal(ask!.params.intent, "STATUS");
@@ -831,5 +833,16 @@ describe("a lab's 'confirmed' in its group counts, though LabStack cannot be wri
     assert.equal(r3.checkpoints.find((c) => c.name === "confirmed")?.status, "MET");
     assert.ok(!r3.actions.some((a) => a.params.cause === "CONFIRMED_IN_CHAT"));
     assert.notEqual(r3.journey.waitingFor?.what, "confirmed");
+  });
+});
+
+describe("likely late from the console alone (28 Nov 2026)", () => {
+  it("no phlebo assigned at the slot: the API lab is asked at the slot, not an hour later", () => {
+    const slotAt = at("2026-11-28T01:30:00Z"); // 7:00 am IST
+    const o = order({ labId: 14, appointmentTime: slotAt, orderStatus: "ORDER_SCHEDULED", phleboName: "", statusUpdatedAt: at("2026-11-27T10:00:00Z") });
+    const sop = resolveParams(LAB_SOP_V1, { labTier: "A", labId: 14 });
+    const r0 = step({ now: at("2026-11-28T01:00:00Z"), order: o, journey: null, checkpoints: [], events: [], sop, labTier: "A", timeZone: IST });
+    const r = step({ now: at("2026-11-28T01:31:00Z"), order: o, journey: r0.journey, checkpoints: r0.checkpoints, events: [], sop, labTier: "A", timeZone: IST }); // 7:01
+    assert.ok(r.actions.some((a) => a.desk === "LAB" && (a.action === "ask" || a.action === "reminder")), JSON.stringify(acts(r)));
   });
 });

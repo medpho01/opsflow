@@ -507,7 +507,9 @@ async function flushScorecard(labId: number, group: Item[], now: Date): Promise<
   const dayStart = new Date(now); dayStart.setUTCHours(0, 0, 0, 0);
   const sentToday = await prisma.providerBatch.count({ where: { labId, shadow: false, createdAt: { gte: new Date(dayStart.getTime() - 5.5 * 3_600_000) } } });
   const sentLastHour = await prisma.providerBatch.count({ where: { labId, shadow: false, recipient: "LAB", createdAt: { gte: new Date(now.getTime() - 3_600_000) } } });
-  if (sentToday >= PER_DAY_CAP || sentLastHour >= PER_SLOT_CAP) return { messages: 0, items: 0, held: group.length };
+  // The end-of-day summary is the day's last word to the lab: never held by the day's caps.
+  const eod = group.some((i) => (i.payload as { eod?: boolean }).eod === true);
+  if (!eod && (sentToday >= PER_DAY_CAP || sentLastHour >= PER_SLOT_CAP)) return { messages: 0, items: 0, held: group.length };
   const [item, ...extra] = group;
   if (extra.length) await prisma.agentOutboxItem.updateMany({ where: { id: { in: extra.map((i) => i.id) } }, data: { status: "DROPPED" } });
   const raw = (item.payload as { text?: string | null }).text;

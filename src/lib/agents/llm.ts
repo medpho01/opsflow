@@ -57,7 +57,9 @@ export async function askModel(input: { purpose: Purpose; system: string; user: 
     // answer, so it gets room, an explicit effort, and minutes rather than seconds.
     const body: Record<string, unknown> = {
       model, max_tokens: thinks ? Math.max(input.maxTokens ?? 600, 8000) : input.maxTokens ?? 600,
-      system: input.system, messages: [{ role: "user", content: user }],
+      // The system prompt is the same on every call of a purpose: cached, it is read at a fraction of the
+      // input price for 5 minutes (prompt caching; shorter prompts than the model's minimum just don't cache).
+      system: [{ type: "text", text: input.system, cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: user }],
       // A JSON schema, when given, is enforced by the API: the answer always parses (structured outputs).
       ...(thinks || input.schema ? { output_config: { ...(thinks ? { effort: input.effort ?? "medium" } : {}), ...(input.schema ? { format: { type: "json_schema", schema: input.schema } } : {}) } } : {}),
       // A request the model declines is answered by the fallback model in the same call.
@@ -70,13 +72,15 @@ export async function askModel(input: { purpose: Purpose; system: string; user: 
       signal: AbortSignal.timeout(input.timeoutMs ?? (thinks ? 300_000 : 30_000)),
     });
     if (!response.ok) throw new Error(`model ${response.status}: ${(await response.text().catch(() => "")).slice(0, 200)}`);
-    const data = await response.json() as { model?: string; stop_reason?: string; content?: Array<{ type: string; text?: string }>; usage?: { input_tokens?: number; output_tokens?: number } };
+    const data = await response.json() as { model?: string; stop_reason?: string; content?: Array<{ type: string; text?: string }>; usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } };
     if (data.stop_reason === "refusal") throw new Error("model declined the request");
     const text = (data.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
-    const result = { text, model, inputTokens: data.usage?.input_tokens ?? 0, outputTokens: data.usage?.output_tokens ?? 0, stopReason: data.stop_reason };
+    const cacheRead = data.usage?.cache_read_input_tokens ?? 0;
+    const cacheWrite = data.usage?.cache_creation_input_tokens ?? 0;
+    const result = { text, model, inputTokens: (data.usage?.input_tokens ?? 0) + cacheRead + cacheWrite, outputTokens: data.usage?.output_tokens ?? 0, stopReason: data.stop_reason };
     if (data.stop_reason === "max_tokens") console.warn(`[Agents] model call (${input.purpose}) hit max_tokens (${body.max_tokens}): the answer is cut off`);
     await prisma.agentAction.create({
-      data: { journeyId: input.journeyId ?? null, desk: "BRAIN", action: `llm:${input.purpose}`, params: { chars: user.length }, reason: "model call", level: "ACT", outcome: "EXECUTED", model, tokens: result.inputTokens + result.outputTokens, costPaise: estimateCostPaise(model, result.inputTokens, result.outputTokens) },
+      data: { journeyId: input.journeyId ?? null, desk: "BRAIN", action: `llm:${input.purpose}`, params: { chars: user.length, inTok: data.usage?.input_tokens ?? 0, outTok: result.outputTokens, cacheRead, cacheWrite }, reason: "model call", level: "ACT", outcome: "EXECUTED", model, tokens: result.inputTokens + result.outputTokens, costPaise: estimateCostPaise(model, data.usage?.input_tokens ?? 0, result.outputTokens, cacheRead, cacheWrite) },
     }).catch(() => undefined);
     return result;
   } catch (error) {
@@ -86,10 +90,13 @@ export async function askModel(input: { purpose: Purpose; system: string; user: 
 }
 
 /** Rough cost per call, in paise, for the scorecards (not a cap). Rates are placeholders in env. */
-export function estimateCostPaise(model: string, inTok: number, outTok: number): number {
+export function estimateCostPaise(model: string, inTok: number, outTok: number, cacheRead = 0, cacheWrite = 0): number {
   // Rupees per million tokens (₹85 ≈ $1). Opus 5.5 $4/$20, Fable 5.1 $10/$50.
   const tier = model.includes("haiku-5") ? [9, 43] : model.includes("haiku") ? [85, 425] : model.includes("sonnet") ? [170, 850] : model.includes("fable") || model.includes("mythos") ? [850, 4250] : model.includes("opus-5") ? [340, 1700] : [1250, 6250];
   const perMIn = Number(process.env.AGENT_COST_IN_PER_M ?? tier[0]);
   const perMOut = Number(process.env.AGENT_COST_OUT_PER_M ?? tier[1]);
-  return Math.round((inTok / 1e6) * perMIn * 100 + (outTok / 1e6) * perMOut * 100);
+  // Cache writes 1.25× the input price; reads 0.05× on Opus 5.5 and Sonnet 5.5, 0.1× elsewhere.
+  const readX = /opus-5-5|sonnet-5-5/.test(model) ? 0.05 : 0.1;
+  const effIn = inTok + cacheWrite * 1.25 + cacheRead * readX;
+  return Math.round((effIn / 1e6) * perMIn * 100 + (outTok / 1e6) * perMOut * 100);
 }

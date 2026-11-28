@@ -44,7 +44,7 @@ function atLocal(ref: Date, timeZone: string, hour: number, minute: number, dayO
  *   "tomorrow 10 am", "kal 10 baje", "tomorrow"          → tomorrow (10:00 default)
  *   "shortly", "will check", "ok"                        → null (the SOP's default promise applies)
  */
-export function parsePromiseTime(text: string, ref: Date, timeZone = "Asia/Kolkata"): Date | null {
+export function parsePromiseTime(text: string, ref: Date, timeZone = "Asia/Kolkata", opts: { labPromise?: boolean } = {}): Date | null {
   const t = text.toLowerCase().replace(/\s+/g, " ").trim();
   if (!t) return null;
 
@@ -70,7 +70,14 @@ export function parsePromiseTime(text: string, ref: Date, timeZone = "Asia/Kolka
     if (!marker && hour >= 1 && hour <= 7) hour += 12;
     if (hour === 24) hour = 0;
     let due = atLocal(ref, timeZone, hour, minute, tomorrow ? 1 : 0);
-    if (!tomorrow && due.getTime() < ref.getTime() - 30 * MIN) due = atLocal(ref, timeZone, hour, minute, 1);
+    if (!tomorrow && due.getTime() < ref.getTime() - 30 * MIN) {
+      // A time already gone today is tomorrow's — for a store's request. In a lab's promise it is next
+      // morning only when said in the evening about the morning ("will reach by 7" at 9 pm); otherwise
+      // it is no promise at all: at 12:43 "after 12pm" became
+      // "reaches the patient by 12:00 pm" — tomorrow's noon, shown without the day (28 Nov 2026, #102128).
+      if (!opts.labPromise || (localParts(ref, timeZone).hour >= 17 && hour < 12)) due = atLocal(ref, timeZone, hour, minute, 1);
+      else return null;
+    }
     return due;
   }
   if (tomorrow) return atLocal(ref, timeZone, 10, 0, 1);

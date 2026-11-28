@@ -846,3 +846,21 @@ describe("likely late from the console alone (28 Nov 2026)", () => {
     assert.ok(r.actions.some((a) => a.desk === "LAB" && (a.action === "ask" || a.action === "reminder")), JSON.stringify(acts(r)));
   });
 });
+
+describe("the lab's own words reach the store, and 'after 12pm' is no deadline (28 Nov 2026, #102128)", () => {
+  it("cleans a lab message for the store", async () => {
+    const { labWords } = await import("../journey/step");
+    assert.equal(labWords("Phlebo is on the way, call arranged, cx asked to come after 12pm, 19909451"), "Phlebo is on the way, call arranged, customer asked to come after 12pm");
+    assert.equal(labWords("@919876543210 BLR6412777 reports shared again"), "Reports shared again");
+  });
+  it("'customer asked to come after 12pm' at 12:43 tells the store nothing about a time and does not move the chase to tomorrow", () => {
+    const slotAt = at("2026-11-28T05:30:00Z"); // 11:00 am IST
+    const o = order({ labId: 2, appointmentTime: slotAt, orderStatus: "PHLEBO_STARTED", phleboName: "R", statusUpdatedAt: at("2026-11-28T05:00:00Z") });
+    const r0 = step({ now: at("2026-11-28T07:10:00Z"), order: o, journey: null, checkpoints: [], events: [], sop: SOP_A, labTier: "A", timeZone: IST });
+    const r = step({ now: at("2026-11-28T07:14:00Z"), order: o, journey: r0.journey, checkpoints: r0.checkpoints, sop: SOP_A, labTier: "A", timeZone: IST,
+      events: [{ kind: "fact", at: at("2026-11-28T07:13:00Z"), actor: "LAB", payload: { kind: "eta", value: "after 12pm", confidence: 0.8, source: "lab_reply", attributedBy: "ORDER_ID", factId: "f1", fullText: "Phlebo is on the way, call arranged, cx asked to come after 12pm, 19909451" } }] });
+    assert.ok(!r.actions.some((a) => a.params.template === "STORE_LAB_PROMISE"), JSON.stringify(acts(r)));
+    const reached = r.checkpoints.find((c) => c.name === "phlebo_reached");
+    assert.ok(!reached || reached.dueAt.getTime() < at("2026-11-28T18:30:00Z").getTime(), String(reached?.dueAt));
+  });
+});

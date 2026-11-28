@@ -26,7 +26,7 @@ export const STORE_TEMPLATES: Record<string, { name: string; body: string }> = {
   STORE_LAB_CANNOT: { name: "Store: lab cannot fulfil", body: "#{{order_id}}\n{{patient_name}}\n\nThe lab cannot do this one ({{detail}}). We are arranging an alternative and will confirm here." },
   STORE_REPORT_SHARED: { name: "Store: report shared by the lab", body: "#{{order_id}}\n{{patient_name}}\n\nReport received from the lab; uploading to the console now." },
   STORE_RECOLLECTED: { name: "Store: a re-collected sample is in", body: "#{{order_id}}\n{{patient_name}}\n\n{{detail}}." },
-  STORE_LAB_PROMISE: { name: "Store: the lab's promise", body: "#{{order_id}}\n{{patient_name}}\n\nLab says: {{detail}}. We'll confirm once it's done." },
+  STORE_LAB_PROMISE: { name: "Store: the lab's promise", body: "#{{order_id}}\n{{patient_name}}\n\n{{lab_name}}: {{detail}}" },
   STORE_AT_RISK: { name: "Store: order at risk", body: "#{{order_id}}: {{slot}} collection is at risk — {{reason}}. We expect to collect by {{expected}}, or can you offer {{alternative}}?" },
   STORE_CANNOT_TODAY: { name: "Store: cannot be done today", body: "#{{order_id}}: {{slot}} collection cannot happen today — {{reason}}. Can you offer {{alternative}}?" },
   STORE_ASK_ORDER_ID: { name: "Store: which order?", body: "Which order is this about? Please share the order id." },
@@ -37,6 +37,8 @@ export const STORE_TEMPLATES: Record<string, { name: string; body: string }> = {
 const SUPERSEDED: Record<string, string[]> = {
   // 30 Oct 2026: a reschedule asked for is passed to the lab at once — say so.
   STORE_NOTED: ["#{{order_id}}: noted, we'll confirm shortly."],
+  // 28 Nov 2026: "We'll confirm once it's done" was a promise nothing kept; the lab's own words, attributed.
+  STORE_LAB_PROMISE: ["#{{order_id}}\n{{patient_name}}\n\nLab says: {{detail}}. We'll confirm once it's done."],
 };
 
 export async function liveStoreBody(key: string): Promise<string> {
@@ -87,7 +89,7 @@ async function renderStoreTextWith(action: ProposedAction, ctx: Pick<ExecuteCont
   switch (action.action) {
     case "store_alert": {
       const body = await storeTemplate(String(p.template ?? "STORE_PATIENT_UNREACHABLE"));
-      return renderLabTemplate(body, { order_id: String(ctx.orderId), patient_name: (ctx.patientName ?? "").trim() || "Patient", time: fmtTime(p.at ? new Date(String(p.at)) : new Date()), detail: String(p.detail ?? p.text ?? "no response").slice(0, 120), lab_name: ctx.labName ?? "the lab" });
+      return renderLabTemplate(body, { order_id: String(ctx.orderId), patient_name: (ctx.patientName ?? "").trim() || "Patient", time: fmtTime(p.at ? new Date(String(p.at)) : new Date()), detail: String(p.detail ?? p.text ?? "no response").slice(0, 170), lab_name: (ctx.labName ?? "The lab").replace(/\s+(pvt\.?|private)?\s*(ltd\.?|limited|india)$/i, "").trim() });
     }
     case "store_warning": {
       const body = await storeTemplate(p.cannotDoToday ? "STORE_CANNOT_TODAY" : "STORE_AT_RISK");

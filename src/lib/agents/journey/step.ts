@@ -313,6 +313,24 @@ export function storeExceptionRe(sop: Pick<SopParams, "storeExceptionPhrases"> |
 }
 
 /** What the store reads in a relay: RNR named as such, and the slots the lab offers (Orange, 26 Oct 2026). */
+/**
+ * A lab's message as a store should read it: no @mentions, order ids, lab references or phone numbers,
+ * "cx" spelled out, one or two sentences cut at a word. Empty when nothing is left. Pure.
+ */
+export function labWords(text: string, max = 160): string {
+  let t = (text ?? "")
+    .replace(/@\S+/g, " ")
+    .replace(/(?:\+?91[\s-]?)?\b[6-9]\d{9}\b/g, " ")
+    .replace(/#?\b\d{5,9}\b/g, " ")
+    .replace(/\b(?=[A-Z0-9]*\d)[A-Z]{2,5}[0-9A-Z]{5,}\b/g, " ")
+    .replace(/\bcx\b/gi, "customer")
+    .replace(/\s*[,;:-]\s*(?=[,;:.-])/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,;:.\-–—]+|[\s,;:\-–—]+$/g, "");
+  if (t.length > max) { t = t.slice(0, max); t = t.slice(0, Math.max(t.lastIndexOf(" "), 40)).replace(/[\s,;:\-–—]+$/, "") + "…"; }
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+}
+
 export function relayDetail(f: { kind: string; value: string; fullText?: string }): string {
   if (f.kind !== "patient_unavailable") return f.value.slice(0, 160);
   const text = f.fullText ?? f.value;
@@ -700,7 +718,10 @@ export function step(input: StepInput): StepOutput {
       if (map && sop && !(visitFailed && (kind === "eta" || kind === "new_appointment_time" || kind === "delay_reason"))) {
         const cp = checkpoints.find((c) => c.name === map.checkpoint);
         const a = attempts[map.checkpoint] ?? { n: 0, at: null };
-        const stated = map.promise === "custom" ? null : parsePromiseTime(value, ev.at, tz);
+        // "Customer asked to come after 12pm" is when the visit may start, not when the lab promises
+        // anything: "after <a clock time>" is never a deadline (28 Nov 2026, #102128).
+        const afterClock = /\bafter\s+\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?(?!\s*(?:min|mins|minutes|hr|hrs|hour|hours|h)\b)/i.test(fullText);
+        const stated = map.promise === "custom" || afterClock ? null : parsePromiseTime(value, ev.at, tz, { labPromise: true });
         const promiseAt = map.promise === "custom" ? null : stated ?? (map.promise === "confirm" ? null : new Date(ev.at.getTime() + sop.defaultPromiseMin * MIN));
         if (cp && cp.status !== "MET" && promiseAt && promiseAt.getTime() > now.getTime() - sop.promiseGraceMin * MIN) {
           const newDue = new Date(promiseAt.getTime() + sop.promiseGraceMin * MIN);
@@ -715,8 +736,9 @@ export function step(input: StepInput): StepOutput {
           // (29 Oct 2026: #95226 heard a garbled date; #95010 an ETA after its reschedule).
           const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: tz });
           const movedAway = map.checkpoint !== "report_delivered" && order.orderStatus === "RESCHEDULED" && order.appointmentTime != null && day(order.appointmentTime) !== day(promiseAt);
-          if (stated && order.storeId != null && promiseAt.getTime() > now.getTime() && !movedAway && (map.checkpoint === "report_delivered" || map.checkpoint === "phlebo_reached" || map.checkpoint === "sample_collected")) {
-            actions.push({ desk: "STORE", action: "store_alert", params: { template: "STORE_LAB_PROMISE", orderId: order.id, storeId: order.storeId, fact: "promise", text: `${LABELS[map.checkpoint].toLowerCase()} by ${LABELS_TIME(promiseAt, tz)}`, at: ev.at.toISOString() }, reason: `lab promised ${map.checkpoint} by ${LABELS_TIME(promiseAt, tz)}`, idemKey: `promise-relay:${order.id}:${map.checkpoint}:${promiseAt.getTime()}` });
+          if (stated && order.storeId != null && promiseAt.getTime() > now.getTime() && promiseAt.getTime() - now.getTime() <= 12 * 60 * MIN && !movedAway && (map.checkpoint === "report_delivered" || map.checkpoint === "phlebo_reached" || map.checkpoint === "sample_collected")) {
+            // The store hears the lab's own words, cleaned — not our paraphrase of them.
+            actions.push({ desk: "STORE", action: "store_alert", params: { template: "STORE_LAB_PROMISE", orderId: order.id, storeId: order.storeId, fact: "promise", detail: labWords(fullText) || `${LABELS[map.checkpoint].toLowerCase()} by ${LABELS_TIME(promiseAt, tz)}`, at: ev.at.toISOString() }, reason: `lab promised ${map.checkpoint} by ${LABELS_TIME(promiseAt, tz)}`, idemKey: `promise-relay:${order.id}:${map.checkpoint}:${promiseAt.getTime()}` });
           }
         } else {
           attempts[map.checkpoint] = { ...a, answeredAt: ev.at.toISOString() };

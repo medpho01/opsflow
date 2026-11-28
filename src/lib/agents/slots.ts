@@ -14,7 +14,7 @@ export async function typicalSlotsFor(labId: number, labName?: string | null): P
   if (hit && Date.now() - hit.at < 3_600_000) return hit.text;
   const rows = await labstackWorkerQuery<{ h: number; n: number }>(
     `SELECT extract(hour from "appointmentTime" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::int AS h, count(*)::int AS n
-       FROM public."Order" WHERE "labId" = $1 AND "appointmentTime" > now() - interval '30 days' AND "orderStatus" NOT IN ('CANCELED','CANCELLED')
+       FROM public."Order" WHERE "labId" = $1 AND "appointmentTime" > now() - interval '30 days' AND "orderStatus"::text NOT IN ('CANCELED','CANCELLED')
       GROUP BY 1 ORDER BY 1`, [labId],
   ).catch(() => []);
   const total = rows.reduce((a, r) => a + r.n, 0);

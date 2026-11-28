@@ -114,6 +114,7 @@ const SYSTEM = [
   "- 'Asking the lab' is never the reply when the evidence already holds what the store asked for.",
   "- Be conclusive. A reply that only says the desk is checking is useless to the store. Every reply states what is known now from the evidence — the phlebo's name and where the visit stands, how late it is, when the report is expected (the Report line), the lab's usual slots — and, when the lab is asked, the exact thing being asked. 'Checking with the lab' alone, with nothing the store did not already know, is never a reply.",
   "- Reports: when the Report line gives an expected time and it is not overdue, answer with that time — do not ask the lab. When it is OVERDUE, say so plainly, and ask the lab for the report and its time.",
+  "- Camp orders: when the order line says CAMP, it is a camp booking run by the camp team, not a home visit by the lab. Do not ask the lab about a phlebo, a slot or a report for it; the plan is handoff.",
   "- Late visits: when the Visit line says the slot has passed with no phlebo reaching, say so plainly with the minutes, give the phlebo's name if known, and ask the lab where the phlebo is.",
   "- The lab is asked only what THIS message asks for. Never ask the lab to change, move, cancel or assign anything the store did not request here, even if the evidence looks inconsistent — say what the evidence shows, or handoff.",
   "- When the evidence disagrees with itself or with the store (two different times, a status that does not fit), do not pick a side: handoff.",

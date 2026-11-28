@@ -58,7 +58,7 @@ export async function contextFor(orderIds: number[], at: Date, opts: { groupId?:
       if (then) { o.orderStatus = then.orderStatus; o.appointmentTime = then.appointmentTime; }
       const d = details?.get(id);
       const tests = [...(d?.packages ?? []).map((p) => `${p.name}${p.tests.length ? ` (${p.tests.slice(0, 20).join(", ")}${p.tests.length > 20 ? ", …" : ""})` : ""}`), ...(d?.directTests ?? [])].join("; ");
-      const head = `Order #${id}${o.labRef ? ` (lab ref ${o.labRef})` : ""} · lab ${o.labName ?? o.labId} · LabStack: ${o.orderStatus}${o.appointmentTime ? `, visit ${o.appointmentTime.toLocaleString("en-IN", { timeZone: TZ(), weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}`;
+      const head = `Order #${id}${o.labRef ? ` (lab ref ${o.labRef})` : ""} · lab ${o.labName ?? o.labId}${o.orderType && o.orderType !== "HOME_SAMPLE" ? ` · ${o.orderType}` : ""} · LabStack: ${o.orderStatus}${o.appointmentTime ? `, visit ${o.appointmentTime.toLocaleString("en-IN", { timeZone: TZ(), weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}`;
       const lines = [head, ...(tests ? [`Tests: ${oneLine(tests, 400)}`] : []), ...openLines(then ? null : j, recollect)];
       // What a person would look up before answering (28 Nov 2026: answers were "checking with the lab"
       // when the phlebo, the visit's lateness or the usual report time were already known).
@@ -66,7 +66,7 @@ export async function contextFor(orderIds: number[], at: Date, opts: { groupId?:
         const fmt = (d: Date) => d.toLocaleString("en-IN", { timeZone: TZ(), weekday: "short", hour: "numeric", minute: "2-digit" });
         if (o.phleboName?.trim()) lines.push(`Phlebo: ${oneLine(o.phleboName, 60)}`);
         const visited = reached(o.orderStatus, "PATIENT_VISITED");
-        if (o.appointmentTime && !visited && !["CANCELED", "CANCELLED", "RESCHEDULED", "PATIENT_MISSED"].includes(o.orderStatus)) {
+        if (o.appointmentTime && !visited && o.orderType !== "CAMP" && !["CANCELED", "CANCELLED", "RESCHEDULED", "PATIENT_MISSED"].includes(o.orderStatus)) {
           const past = Math.round((at.getTime() - o.appointmentTime.getTime()) / 60_000);
           if (past > 0) lines.push(`Visit: ${past} min past the slot and LabStack does not show the phlebo reaching or collecting${o.phleboName?.trim() ? "" : "; no phlebo assigned"}.`);
         }

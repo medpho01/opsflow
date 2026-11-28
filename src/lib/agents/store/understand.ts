@@ -56,6 +56,8 @@ export type DeskInput = {
   orderId: number | null;
   text: string;
   quotedText?: string | null;
+  /** The candidate order is a guess from the sender's recent requests, not named or quoted. */
+  inferred?: boolean;
   /** The order block and the last messages about it in both groups (reader/context.ts). */
   context: string;
   /** The last messages in the store's group, whatever they are about, oldest first. */
@@ -111,6 +113,7 @@ const SYSTEM = [
   "- A handoff or a silence posts nothing: reply is null.",
   "- A reply is at most two short lines, starts with '#<order id>:' when there is one, plain words, no greeting, no sign-off, no @mentions, no emoji.",
   "- If the order cannot be told from the message, the quoted message or the thread, handoff.",
+  "- A GUESSED order (marked so in CANDIDATE ORDERS) comes from the sender's earlier request, not from this message. Take it only when this message plainly follows up that same request — the same sample, tests or ask, or a bare 'any update?'. A message about something else is not that order: 'any update on pending urine sample collection' after '101535 - why only partial reports' is a different request, and the plan is handoff. Check the order's Tests line too: a urine follow-up on an order with no urine test is not that order.",
   "- 'Asking the lab' is never the reply when the evidence already holds what the store asked for.",
   "- Be conclusive. A reply that only says the desk is checking is useless to the store. Every reply states what is known now from the evidence — the phlebo's name and where the visit stands, how late it is, when the report is expected (the Report line), the lab's usual slots — and, when the lab is asked, the exact thing being asked. 'Checking with the lab' alone, with nothing the store did not already know, is never a reply.",
   "- Reports: when the Report line gives an expected time and it is not overdue, answer with that time — do not ask the lab. When it is OVERDUE, say so plainly, and ask the lab for the report and its time.",
@@ -133,7 +136,7 @@ export async function runDesk(input: DeskInput, opts: { check?: boolean } = {}):
     `STORE MESSAGE: """${one(input.text, 900)}"""`,
     input.quotedText ? `IT QUOTES: """${one(input.quotedText, 400)}"""` : "",
     input.orderId ? `ORDER LINKED: #${input.orderId}` : "ORDER LINKED: none",
-    `CANDIDATE ORDERS: ${cands.length ? cands.map((id) => `#${id} (lab ${reach(id) ? "reachable in its group" : "NOT reachable"})`).join(", ") : "none"}`,
+    `CANDIDATE ORDERS: ${cands.length ? cands.map((id) => `#${id} (lab ${reach(id) ? "reachable in its group" : "NOT reachable"})`).join(", ") : "none"}${input.inferred && cands.length ? " — GUESSED from the sender's earlier messages; this message names and quotes no order" : ""}`,
     "",
     "EVIDENCE — the order and the last messages about it:",
     input.context || "(nothing found)",

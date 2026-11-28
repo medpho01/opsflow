@@ -371,7 +371,7 @@ export async function runStoreReader(now = new Date()): Promise<StoreReaderResul
     // for each, and answers the one it can tell or hands it to a person. Before 28 Nov 2026 such a
     // message got nothing at all at a store whose desk understands.
     if (!link && candidates.length && understands.has(g.storeId!) && !forPerson && state.desks.get(`STORE:STORE:${g.storeId}`) === "LIVE") {
-      const done = await deskHandle({ message: { id: m.id, waMsgId: m.waMsgId, groupId: m.groupId, senderJid: m.senderJid, ts: m.ts, text, quotedText: quoted?.text ?? null }, storeId: g.storeId!, orderIds: candidates, tagged: !!addressed, state, isTeam, now })
+      const done = await deskHandle({ message: { id: m.id, waMsgId: m.waMsgId, groupId: m.groupId, senderJid: m.senderJid, ts: m.ts, text, quotedText: quoted?.text ?? null }, storeId: g.storeId!, orderIds: candidates, tagged: !!addressed, inferred: !m.replyToWaId, state, isTeam, now })
         .catch((error) => { console.error(`[Agents] store pass: desk failed on ${m.id}:`, error instanceof Error ? error.message : error); return null; });
       if (done) { result.answered += done.executed; result.review += done.review; continue; }
     }
@@ -393,7 +393,9 @@ export async function runStoreReader(now = new Date()): Promise<StoreReaderResul
     // a person stays theirs; when the desk cannot run, the old path below takes the message.
     if (understands.has(g.storeId!) && !forPerson && state.desks.get(`STORE:STORE:${g.storeId}`) === "LIVE") {
       const engaged = (await Promise.all(links.map((l) => teamEngaged(m.groupId, l.orderId, m.ts, isTeam)))).some(Boolean);
-      const done = engaged ? null : await deskHandle({ message: { id: m.id, waMsgId: m.waMsgId, groupId: m.groupId, senderJid: m.senderJid, ts: m.ts, text, quotedText: quoted?.text ?? null }, storeId: g.storeId!, orderIds: links.map((l) => l.orderId), tagged: !!addressed, state, isTeam, now })
+      // An order the message neither names nor quotes is a guess the desk must confirm from the message.
+      const inferred = !m.replyToWaId && links.every((l) => ["SENDER_LAST", "SENDER_LAST_MANY", "THREAD", "ONLY_OPEN", "SENDER_RECENT"].includes(l.via));
+      const done = engaged ? null : await deskHandle({ message: { id: m.id, waMsgId: m.waMsgId, groupId: m.groupId, senderJid: m.senderJid, ts: m.ts, text, quotedText: quoted?.text ?? null }, storeId: g.storeId!, orderIds: links.map((l) => l.orderId), tagged: !!addressed, inferred, state, isTeam, now })
         .catch((error) => { console.error(`[Agents] store pass: desk failed on ${m.id}:`, error instanceof Error ? error.message : error); return null; });
       if (done) { result.linked += links.length; result.answered += done.executed; result.review += done.review; continue; }
     }

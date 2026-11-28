@@ -90,7 +90,8 @@ async function main() {
       candidates.length ? contextFor(candidates, m.ts, { groupId: m.groupId, senderJid: m.senderJid, asOf, max: 3, recentHours: 48, lines: 12, facts: true }) : Promise.resolve(""),
       teamExamples(storeId, m.text, m.ts),
     ]);
-    const out = await runDesk({ storeId, orderId: linked ?? null, text: m.text, quotedText: quoted?.text ?? null, context, thread, labReachable: false, candidates, reachable, coaching, examples });
+    const guessed = !!via?.startsWith("SENDER");
+    const out = await runDesk({ storeId, orderId: guessed ? null : linked ?? null, inferred: guessed, text: m.text, quotedText: quoted?.text ?? null, context, thread, labReachable: false, candidates, reachable, coaching, examples });
     if (!out) { tally.failed += 1; continue; }
     tally[out.plan.action] += 1;
     if (out.check && !out.check.ok) tally.held += 1;

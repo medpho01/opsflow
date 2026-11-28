@@ -36,6 +36,8 @@ export type DeskMessage = { id: string; waMsgId: string; groupId: string; sender
 
 export async function deskHandle(input: {
   message: DeskMessage; storeId: number; orderIds: number[]; tagged: boolean; state: GuardState;
+  /** The order was guessed (the sender's last request, the only open thread), not named or quoted. */
+  inferred?: boolean;
   isTeam: (sender: string, jid: string | null) => unknown; now: Date;
 }): Promise<{ executed: number; review: number } | null> {
   const { message: m, storeId, state, now } = input;
@@ -56,7 +58,7 @@ export async function deskHandle(input: {
     teamExamples(storeId, m.text, m.ts),
     coachingBlock({ storeId }, "store"),
   ]);
-  const out = await runDesk({ storeId, orderId: candidates.length === 1 ? candidates[0] : null, text: m.text, quotedText: m.quotedText, context, thread, labReachable: false, candidates, reachable, coaching, examples });
+  const out = await runDesk({ storeId, orderId: candidates.length === 1 && !input.inferred ? candidates[0] : null, inferred: !!input.inferred, text: m.text, quotedText: m.quotedText, context, thread, labReachable: false, candidates, reachable, coaching, examples });
   if (!out) return null;
   const { understanding: u, plan } = out;
   const kind = TOPIC_KIND[u.topic] ?? "other";

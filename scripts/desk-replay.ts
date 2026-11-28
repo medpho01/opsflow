@@ -18,6 +18,8 @@ import { coachingBlock } from "@/lib/agents/brain/coach";
 import { loadGuardState } from "@/lib/agents/guard/guard";
 import { labChaseable } from "@/lib/agents/store/scope";
 import { runDesk, teamExamples } from "@/lib/agents/store/understand";
+import { resolveNudge } from "@/lib/agents/store/nudge";
+import { writtenOrders } from "@/lib/agents/store/reader";
 import { isAutomated, loadTeam, makeTeamMatcher } from "@/lib/wa/team";
 
 const TZ = process.env.TIMEZONE || "Asia/Kolkata";
@@ -64,10 +66,15 @@ async function main() {
     // message names; else the ones just discussed in the thread (most recent first).
     const idsIn = (t: string | null | undefined) => [...(t ?? "").matchAll(/(?<![\d@+])(\d{5,6})(?!\d)/g)].map((x) => Number(x[1])).filter((n) => n >= 20000);
     let candidates = [...new Set([...(row.orderId && row.orderId >= 20000 && !/pincode/i.test(m.text) ? [row.orderId] : []), ...idsIn(m.text.replace(/pin ?code:?\s*\d{6}/gi, " "))])];
-    if (!candidates.length) candidates = [...new Set(idsIn(quoted?.text))];
+    let via: string | null = null;
+    if (!candidates.length) {
+      // As production does (nudge.ts): the quote chain, then the sender's own last request.
+      const r = await resolveNudge({ storeId, groupId: m.groupId, senderJid: m.senderJid, replyToWaId: m.replyToWaId, at: m.ts, written: writtenOrders }).catch(() => null);
+      if (r?.candidates.length) { candidates = r.candidates; via = r.via; }
+    }
     if (!candidates.length) candidates = [...new Set(before.flatMap((b) => idsIn(b.text)))];
     candidates = candidates.slice(0, 3);
-    const linked = candidates.includes(row.orderId ?? -1) ? row.orderId : null;
+    const linked = candidates.includes(row.orderId ?? -1) ? row.orderId : via && candidates.length === 1 ? candidates[0] : null;
     // Each as it stood when the message came: the last console change its journey saw before it.
     const asOf = new Map<number, { orderStatus: string; appointmentTime: Date | null }>();
     const reachable: Record<number, boolean> = {};
@@ -96,7 +103,7 @@ async function main() {
       if (out.plan.reply) { g = await grade(row.question, out.plan.reply, row.teamReply); if (g) grades[g.grade] = (grades[g.grade] ?? 0) + 1; }
       else grades[out.plan.action === "silent" ? "SILENT_BUT_TEAM_ANSWERED" : "HANDED_TO_TEAM"] = (grades[out.plan.action === "silent" ? "SILENT_BUT_TEAM_ANSWERED" : "HANDED_TO_TEAM"] ?? 0) + 1;
     }
-    console.log(`── ${clock(row.at)} · linked #${linked ?? "—"}${out.plan.orderId && out.plan.orderId !== linked ? ` · desk read it as #${out.plan.orderId}` : ""}${candidates.length > 1 ? ` · could be ${candidates.map((c) => `#${c}`).join(" ")}` : ""} · old kind "${row.intent}"`);
+    console.log(`── ${clock(row.at)} · linked #${linked ?? "—"}${via ? ` (${via})` : ""}${out.plan.orderId && out.plan.orderId !== linked ? ` · desk read it as #${out.plan.orderId}` : ""}${candidates.length > 1 ? ` · could be ${candidates.map((c) => `#${c}`).join(" ")}` : ""} · old kind "${row.intent}"`);
     console.log(`   store:      ${mask(row.question, 220)}`);
     console.log(`   understood: ${out.understanding.question} [${out.understanding.topic}]`);
     console.log(`   old desk:   ${row.botDraft ? mask(row.botDraft, 180) : "(nothing)"}  → ${row.verdict}`);

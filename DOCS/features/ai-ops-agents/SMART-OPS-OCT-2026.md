@@ -317,3 +317,20 @@ Not yet: reschedule (the API has no field for the new time), cancel (a LabStack 
 - **Expected report time** (`journey/reportEta.ts`): from the agent's own collected → delivered checkpoints over 60 days, per lab and package (at least 15 orders, else the lab overall); the 80th percentile is the promise. Report times differ by package — at Orange a Baseline Health report is ready within 10 h for 80% of orders, a Busy Professional within 33 h.
 - **The desk's evidence** now carries the phlebo, how late the visit is, the expected report time (and OVERDUE when it has passed) and the lab's usual slots; its rules forbid a bare "checking with the lab" and its checker fails one when the evidence held a fact the store would want. Plum is never asked "Which order is this about?" — a message the desk cannot place goes to a person.
 - **API labs**: no evening list of tomorrow's orders (SOP `briefings.eveningList` off for tier A — the engine now resolves the SOP with the lab's tier); instead an end-of-day summary at 8:30 pm (`brain/endOfDay.ts`, SOP `briefings.endOfDay`, on for tier A): visits, on time, not done on time with the breakdown, our questions and the median reply. `scripts/eod-preview.ts` shows today's without sending.
+
+## 28 Nov 2026 — follow-ups find their order
+
+The Plum replay on 55a21c8 handed 26 of 60 messages to a person, most of them follow-ups with no order
+id ("Is this done?", "Update on this"). In production such a follow-up got nothing at all when its
+order could not be told.
+
+- `store/nudge.ts` follows the reply chain up to 4 messages: the store's ids in a message, the request
+  thread it opened, the desk's settled reading of it (`desk_plan.params.orderSettled`), or the order(s)
+  our message was about. "Is this done?" → "Reschedule tomorrow" → our alert on #101958 is #101958.
+- With no quote, at a store whose desk understands: the sender's own latest message in the last 3 h
+  that named an order.
+- Several possible orders go to the desk as candidates; it answers the one it can tell or hands over.
+- A quoted message is no longer linked to "the one order we last wrote about" (ONLY_OPEN).
+- `scripts/desk-replay.ts` uses the same resolver and prints how each follow-up was linked.
+- Also: usual slots were never loaded (an enum comparison failed); camp orders are named in the
+  evidence and handed to a person.

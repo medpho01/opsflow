@@ -68,7 +68,7 @@ export async function deskHandle(input: {
   await prisma.agentAction.create({ data: {
     orderId, desk: "STORE", action: "desk_plan", level: "ACT", outcome: "RECORDED", idemKey, model: out.model,
     reason: u.question.slice(0, 300),
-    params: { messageId: m.id, topic: u.topic, kind, action: plan.action, reply: plan.reply, labQuestion: plan.labQuestion, basis: plan.basis, why: plan.reason, confidence: plan.confidence, check: out.check, candidates },
+    params: { messageId: m.id, topic: u.topic, kind, action: plan.action, reply: plan.reply, labQuestion: plan.labQuestion, basis: plan.basis, why: plan.reason, confidence: plan.confidence, check: out.check, candidates, orderSettled: plan.orderId != null },
   } }).catch(() => undefined);
   if (plan.action !== "silent") await openThread({ orderId, storeId, groupId: m.groupId, kind, messageId: m.id, waMsgId: m.waMsgId, text: m.text, at: m.ts, order: o }).catch(() => null);
 

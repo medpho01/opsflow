@@ -22,6 +22,7 @@ import { liveStoreBody } from "../executors/storeReply";
 import { guard, loadGuardState } from "../guard/guard";
 import { fetchOrderSnapshot } from "../journey/window";
 import { deskHandle, deskStores } from "./desk";
+import { resolveNudge } from "./nudge";
 import { ABOUT_THE_BOT_RE, addressedTeamMember, complaintSignal, humanSpokeAbout, labChaseable, makeLabScope } from "./scope";
 
 export type StoreIntent = "status" | "report" | "slot" | "reschedule" | "cancel" | "change_tests" | "new_booking" | "serviceability" | "complaint" | "noise" | "other";
@@ -88,7 +89,7 @@ export function modelIdsToTrust(modelIds: Array<number | undefined>, text: strin
  * The ids a store wrote, in the order it wrote them, that are this store's orders. Every one
  * counts ("93807 93811 — please share the invoices" is about both); never "the newest".
  */
-async function writtenOrders(text: string, storeId: number): Promise<number[]> {
+export async function writtenOrders(text: string, storeId: number): Promise<number[]> {
   const written = explicitOrderIds(text);
   if (!written.length) return [];
   const rows = await labstackWorkerQuery<{ id: number }>(`SELECT id FROM public."Order" WHERE id = ANY($1::int[]) AND "storeId" = $2`, [written, storeId]).catch(() => []);
@@ -139,6 +140,9 @@ async function linkOrder(message: { orderIds: number[]; idType: string | null; i
       if (item) return { orderId: item.orderId, via: "QUOTED" };
     }
   }
+  // A quoted message whose order is not plain is followed up its chain (nudge.ts), not guessed from
+  // the one order we last wrote about.
+  if (message.replyToWaId) return null;
   const recent = await prisma.agentOutboxItem.findMany({ where: { counterparty: `STORE:${storeId}`, status: "SENT", sentAt: { gte: new Date(now.getTime() - ONLY_OPEN_WINDOW_MS) } }, select: { orderId: true }, distinct: ["orderId"] });
   if (recent.length === 1) return { orderId: recent[0].orderId, via: "ONLY_OPEN" };
   return null;
@@ -338,9 +342,18 @@ export async function runStoreReader(now = new Date()): Promise<StoreReaderResul
     const wroteAnId = explicitOrderIds(text).length > 0;
     let candidates: number[] = [];
     if (!links.length && !wroteAnId) {
-      const t = await threadForNudge({ storeId: g.storeId!, replyToWaId: m.replyToWaId, at: m.ts }).catch(() => null);
-      if (t) { links = [{ orderId: t.orderId, via: "THREAD" }]; thread = t; }
-      else if (!m.replyToWaId) candidates = await openThreadOrders(g.storeId!, m.ts).catch(() => []);
+      // The quote chain first ("Is this done?" → "Reschedule tomorrow" → our alert on #101958), then
+      // the sender's own last request (nudge.ts, 28 Nov 2026); then the open threads.
+      const r = await resolveNudge({ storeId: g.storeId!, groupId: m.groupId, senderJid: understands.has(g.storeId!) ? m.senderJid : null, replyToWaId: m.replyToWaId, at: m.ts, written: writtenOrders }).catch(() => null);
+      if (r?.orderId) {
+        links = [{ orderId: r.orderId, via: r.via ?? "NUDGE" }];
+        thread = await prisma.agentThread.findFirst({ where: { storeId: g.storeId!, orderId: r.orderId, status: "OPEN" }, orderBy: { openedAt: "desc" }, select: { id: true, kind: true, waitingOn: true, openedAt: true } }).catch(() => null);
+      } else if (r?.candidates.length) candidates = r.candidates;
+      if (!links.length && !candidates.length) {
+        const t = await threadForNudge({ storeId: g.storeId!, replyToWaId: m.replyToWaId, at: m.ts }).catch(() => null);
+        if (t) { links = [{ orderId: t.orderId, via: "THREAD" }]; thread = t; }
+        else if (!m.replyToWaId) candidates = await openThreadOrders(g.storeId!, m.ts).catch(() => []);
+      }
     }
     // "Can you add insulin resistance?" a few minutes after the same person named #95226 three times
     // is about #95226 — never "Which order is this about?" (29 Oct 2026). Only when that sender named
@@ -354,6 +367,14 @@ export async function runStoreReader(now = new Date()): Promise<StoreReaderResul
     if (!links.length && /@\d{5,}/.test(text) && !addressed) continue;
     const link = links[0] ?? null;
     await prisma.waMessage.update({ where: { id: m.id }, data: { intent: `STORE_${intent.toUpperCase()}` } }).catch(() => undefined);
+    // A follow-up that could be about two or three orders: the desk reads the thread and the evidence
+    // for each, and answers the one it can tell or hands it to a person. Before 28 Nov 2026 such a
+    // message got nothing at all at a store whose desk understands.
+    if (!link && candidates.length && understands.has(g.storeId!) && !forPerson && state.desks.get(`STORE:STORE:${g.storeId}`) === "LIVE") {
+      const done = await deskHandle({ message: { id: m.id, waMsgId: m.waMsgId, groupId: m.groupId, senderJid: m.senderJid, ts: m.ts, text, quotedText: quoted?.text ?? null }, storeId: g.storeId!, orderIds: candidates, tagged: !!addressed, state, isTeam, now })
+        .catch((error) => { console.error(`[Agents] store pass: desk failed on ${m.id}:`, error instanceof Error ? error.message : error); return null; });
+      if (done) { result.answered += done.executed; result.review += done.review; continue; }
+    }
     if (!link) {
       // Ask once for the order id (FR-9.2), only for questions that need one — and never inside a
       // thread with a person: a reply to a message that is not ours is theirs to handle. A nudge
